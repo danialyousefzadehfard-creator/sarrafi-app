@@ -148,7 +148,7 @@ input.n { direction: ltr; text-align: right; font-variant-numeric: tabular-nums;
 .field { display: grid; gap: 5px; min-width: 0; }
 .field > span, legend { font-size: 13px; color: var(--muted); font-weight: 550; padding: 0; }
 fieldset { border: 0; padding: 0; margin: 0; min-width: 0; display: grid; gap: 5px; }
-.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: end; }
 .date { display: grid; grid-template-columns: 2fr 3fr 2.5fr; gap: 8px; }
 .seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 4px; background: var(--sunk); border: 1px solid var(--line); padding: 4px; border-radius: 15px; }
 .seg label { position: relative; }
