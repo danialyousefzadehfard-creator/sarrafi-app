@@ -1,0 +1,22 @@
+<!DOCTYPE html><meta charset="utf-8"><iframe id="f" width="900" height="700"></iframe><script src="/core.js"></script><script>
+// The real app against the real server, with a new account that holds only invented entries.
+// Remove these accounts afterwards: their addresses start with sarrafi-test-.
+if(location.hostname!=='localhost') throw new Error('local only');
+const out=[]; let bad=0; const L=Ledger, wait=ms=>new Promise(r=>setTimeout(r,ms));
+const eq=(n,a,b)=>{const x=JSON.stringify(a),y=JSON.stringify(b),ok=x===y; if(!ok)bad++; out.push((ok?'ok   ':'FAIL ')+n+(ok?'':` got ${x} want ${y}`));};
+const until=async f=>{for(let i=0;i<60;i++){ if(f())return true; await wait(200);} return false;};
+(async()=>{ try{
+ localStorage.clear(); const f=document.getElementById('f'),w=()=>f.contentWindow,d=()=>f.contentDocument,go=async h=>{f.src='/?'+Math.random()+h; await new Promise(r=>f.onload=r); await wait(150);};
+ const data=()=>JSON.parse(localStorage.getItem('sarrafi-ledger:data')||'{"trades":[]}'), left=()=>Object.keys(JSON.parse(localStorage.getItem('sarrafi-ledger:sync')||'{"pending":{"x":1}}').pending).length;
+ const mail='sarrafi-test-'+Math.floor(Math.random()*1e9)+'@danialyousefzadehfard-creator.github.io', pass='T'+Math.random().toString(36).slice(2)+'x9';
+ const login=v=>{const x=d().querySelector('form[data-kind=login]'); x.elements.email.value=mail; x.elements.password.value=pass; d().querySelector(`#account [value=${v}]`).click();}, msg=()=>(d().querySelector('#account .error')||{}).textContent;
+ const add=async(a,c)=>{d().querySelector('.nav .add').click(); const q=n=>d().querySelector(`dialog [name=${n}]`); q('amount').value=a; q('rate').value='10'; q('customer').value=c; d().querySelector('dialog .primary').click(); await wait(30);};
+ await go('#/'); await add('100','نمونه یک'); await go('#/settings');
+ login('in'); await until(()=>msg()&&!msg().includes('…')); eq('wrong login is explained',msg(),'ایمیل یا رمز درست نیست.');
+ login('new'); eq('account made',await until(()=>d().querySelector('#account #sync')),true); eq('first entry sent',await until(()=>left()===0),true);
+ await add('250','Örnek İki'); eq('second entry sent',await until(()=>left()===0),true); await go('#/trades'); d().querySelector('.row').click(); d().querySelector('dialog [data-act=delete]').click(); eq('deletion sent',await until(()=>left()===0),true); await add('300','نمونه یک'); await until(()=>left()===0);
+ await go('#/settings'); const was=JSON.stringify(L.compute(L.readBackup(data())).cash); d().querySelector('[data-act=signout]').click(); d().querySelector('#yes').click(); await wait(300); eq('device emptied',data().trades.length,0);
+ login('in'); eq('everything is back',await until(()=>data().trades.length===2),true); eq('same sums',JSON.stringify(L.compute(L.readBackup(data())).cash),was);
+ }catch(x){bad++;out.push('EXCEPTION '+x.stack);}
+ await fetch('/__result',{method:'POST',body:`${bad?bad+' FAILED':'ALL PASSED'} (${out.length})\n`+out.join('\n')}); })();
+</script>

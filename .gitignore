@@ -3,3 +3,6 @@ sarrafi-*.json
 sarrafi-*.csv
 *.xlsx
 .claude/settings.local.json
+
+supabase/.temp/
+supabase/.branches/

@@ -1,11 +1,13 @@
 # Sarrafi ledger (PWA)
 
-Currency-exchange ledger with a small CRM. Persian (RTL) first, Turkish second. Static files, no build step, no dependencies, no server: GitHub Pages serves `main` as it is, so every push is a release.
+Currency-exchange ledger with a small CRM. Persian (RTL) first, Turkish second. Static files, no build step, no dependencies: GitHub Pages serves `main` as it is, so every push to `main` is a release. Accounts and sync use Supabase; the app is complete without them.
 
 | File | Holds |
 | --- | --- |
 | `core.js` | all calculations, Solar Hijri dates, number parsing, backup validation, CSV. No DOM |
-| `app.js` | pages (`pages.*`), entry forms, click handlers (`actions.*`), storage |
+| `app.js` | pages (`pages.*`), entry forms, click handlers (`actions.*`), account card |
+| `sync.js` | this device's storage, sign-in, sync. No DOM |
+| `supabase/` | database table with its access rules, and sign-in settings |
 | `i18n.js` | Turkish texts, keyed by the Persian text in `T('...')`. A missing one fails the tests |
 | `app.css` | design tokens at the top (light and dark), then components |
 | `sw.js` | offline cache |
@@ -22,4 +24,10 @@ Rules
 - Each box has a book quantity (trades and moves) and an in-hand one (`inHand`: book less what customers owe). Moves never change the average cost; expenses lower net profit.
 - A trade with `settled` counts as received and paid at once, so it leaves no customer balance.
 - Escape all user text with `esc()`. The CSP forbids inline styles and scripts.
+- Local first: `commit()` writes this device's copy, marks changed entries as pending, and `Sync` sends them later. Never make saving wait for the network.
+- One row per entry, id `trades/n<n>` or `people/<Sync.idOf(name)>`, `data` null once deleted. The server numbers rows with `rev`; the last one to arrive wins.
+- New entries take `newN()` (time in ms), never `seq + 1`, or two devices would pick the same id.
+- Another server: change `SERVER` in sync.js and `connect-src` in index.html, then run `supabase/migrations` there.
+- After a change to sync.js or the database also run `tests/run.ps1 -Live` (real server, invented data) and remove the `sarrafi-test-` accounts it makes.
+- Only the publishable key may be in this repo. The database password is outside it.
 - Public repo: no real customer names, balances or tokens, in code, tests or screenshots.

@@ -1,0 +1,12 @@
+# Only what differs from the defaults. Pushed with: supabase config push
+project_id = "sarrafi"
+
+[auth]
+site_url = "https://danialyousefzadehfard-creator.github.io/sarrafi-app/"
+enable_signup = true
+minimum_password_length = 8
+
+[auth.email]
+enabled = true
+# No mail server yet, so a new account works at once and there is no reset by email.
+enable_confirmations = false

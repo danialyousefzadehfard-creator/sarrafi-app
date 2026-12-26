@@ -13,12 +13,12 @@
 - گزارش ماهانه با تاریخ شمسی
 - پشتیبان‌گیری و خروجی اکسل (CSV)
 
-داده‌ها فقط در مرورگر خود شما ذخیره می‌شود و جایی فرستاده نمی‌شود. برای همین مرتب پشتیبان بگیرید.
+بدون حساب، داده‌ها فقط در مرورگر خود شما می‌ماند. با ساختن حساب، همان داده‌ها روی همه دستگاه‌های شما همگام می‌شود و روی سرور Supabase (فرانکفورت) نگه داشته می‌شود؛ هر حساب فقط دفتر خودش را می‌بیند.
 
 </div>
 
 ---
 
-**Türkçe:** Döviz alım satım defteri. Telefona ve bilgisayara kurulur, çevrimdışı çalışır. Veriler yalnızca kullanıcının kendi tarayıcısında durur.
+**Türkçe:** Döviz alım satım defteri. Telefona ve bilgisayara kurulur, çevrimdışı çalışır. Hesap açılmazsa veriler yalnızca tarayıcıda durur. Hesapla tüm cihazlarda eşitlenir ve Supabase sunucusunda (Frankfurt) saklanır.
 
 Font: [Vazirmatn](https://github.com/rastikerdar/vazirmatn), SIL Open Font License (`fonts/OFL.txt`).

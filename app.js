@@ -1,13 +1,13 @@
 (function () {
   'use strict';
-  const L = window.Ledger;
-  const P = 'sarrafi-ledger:', KEY = P + 'data', THEME = P + 'theme', BACKUP = P + 'last-backup', LANG = P + 'lang';
+  const L = window.Ledger, S = window.Sync;
+  const P = 'sarrafi-ledger:', THEME = P + 'theme', BACKUP = P + 'last-backup', LANG = P + 'lang';
   const $ = s => document.querySelector(s);
   const view = $('#view'), dialog = $('#dialog'), toastBox = $('#toast');
   const CUR = Object.fromEntries([{ id: 'IRT', name: 'تومان', sign: 'ت' }].concat(L.CURRENCIES).map(c => [c.id, c]));
   const LISTS = { trade: 'trades', receipt: 'receipts', move: 'moves' };
 
-  let state = L.emptyState(), broken = false, lang = 'fa';
+  let state = L.emptyState(), broken = false, stale = false, lang = 'fa';
   let filters, month = null, installEvent = null, limit = 100, repeat = '';
   const resetFilters = () => { filters = { q: '', side: '', cur: '' }; limit = 100; };
   resetFilters();
@@ -24,21 +24,20 @@
 
   function load() {
     broken = false;
-    let raw = null;
-    try { raw = localStorage.getItem(KEY); } catch (e) { broken = true; }
-    if (!raw) { state = L.emptyState(); return; }
     // Unreadable data is never overwritten: saving stays off until the user acts.
-    try { state = L.readBackup(JSON.parse(raw)); } catch (e) { state = L.emptyState(); broken = true; }
+    try { state = S.read(); } catch (e) { state = L.emptyState(); broken = true; }
   }
 
   function commit(next) {
     if (broken) { toast(T('داده‌های ذخیره‌شده خوانده نشد؛ اول از تنظیمات پشتیبان را برگردانید.')); return false; }
-    try { localStorage.setItem(KEY, JSON.stringify(next)); } catch (e) { toast(T('ذخیره نشد. حافظه مرورگر پر یا بسته است.')); return false; }
+    try { S.save(state, next); } catch (e) { toast(T('ذخیره نشد. حافظه مرورگر پر یا بسته است.')); return false; }
     state = next;
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
     return true;
   }
   const copy = () => JSON.parse(JSON.stringify(state));
+  // Entries are numbered by the time they are made, so two devices never pick the same number.
+  const newN = () => Math.max(state.seq + 1, Date.now());
 
   /* ---------- language and formatting ---------- */
 
@@ -150,7 +149,7 @@
       let html = head(T('دفتر صرافی'));
       if (broken) html += `<p class="notice">${T('داده‌های ذخیره‌شده روی این دستگاه خوانده نشد و دست‌نخورده مانده است. از بخش تنظیمات، فایل پشتیبان را برگردانید.')}</p><br>`;
       if (!state.trades.length && !state.receipts.length && !state.moves.length) {
-        html += `<div class="card empty"><h2>${T('اولین معامله را ثبت کنید')}</h2><p>${T('سود، صندوق هر ارز و حساب مشتری‌ها خودکار حساب می‌شود. اگر از قبل ارز دارید، اول موجودی و نرخ خرید آن را در تنظیمات بنویسید.')}</p><div class="actions">${btn('new', T('ثبت معامله'), { cls: 'primary' })}${btn('sample', T('دیدن نمونه'))}</div></div><br>`;
+        html += `<div class="card empty"><h2>${T('اولین معامله را ثبت کنید')}</h2><p>${T('سود، صندوق هر ارز و حساب مشتری‌ها خودکار حساب می‌شود. اگر از قبل ارز دارید، اول موجودی و نرخ خرید آن را در تنظیمات بنویسید.')}</p><div class="actions">${btn('new', T('ثبت معامله'), { cls: 'primary' })}${S.status().on ? '' : btn('sample', T('دیدن نمونه'))}</div></div><br>`;
       }
       const net = from => L.daily(c, from, now).reduce((a, x) => a + x.net, 0);
       const sum = f => people.reduce((a, x) => a + Math.max(f * x.cur.IRT.balance, 0), 0);
@@ -158,8 +157,10 @@
         <dl><div><dt>${T('سود خالص این ماه')}</dt><dd>${num(net(cal().from(p.y, p.m, 1)))}</dd></div><div><dt>${T('کل سرمایه')}</dt><dd>${num(L.capital(state, c))}</dd></div>
         <div><dt>${T('طلب من از مشتری‌ها')}</dt><dd>${num(sum(1))}</dd></div><div><dt>${T('بدهی من به مشتری‌ها')}</dt><dd>${num(sum(-1))}</dd></div></dl></section>`;
       if (c.missing) html += `<p class="notice">${T('{0} مورد بدون نرخ خرید است و سودش حساب نشده. نرخ خرید اولیه را در تنظیمات بنویسید.', fmt(c.missing))}</p>`;
-      const last = pref(BACKUP);
-      if (state.seq >= 10 && !(L.isIso(last) && last >= L.addDays(now, -7))) html += `<div class="notice line"><span>${T('یک هفته است پشتیبان نگرفته‌اید.')}</span>${btn('backup', T('گرفتن پشتیبان'))}</div>`;
+      const last = pref(BACKUP), account = S.status();
+      if (!account.on && state.trades.length) html += `<div class="notice line"><span>${T('برای داشتن همین داده‌ها روی گوشی و کامپیوتر، وارد حساب شوید.')}</span><a class="btn" href="#/settings">${T('ورود')}</a></div>`;
+      else if (account.phase === 'signin') html += `<div class="notice line"><span>${T('همگام‌سازی متوقف است؛ دوباره وارد حساب شوید. داده‌های این دستگاه سر جایش است.')}</span><a class="btn" href="#/settings">${T('ورود')}</a></div>`;
+      if (!account.on && state.trades.length + state.receipts.length + state.moves.length >= 10 && !(L.isIso(last) && last >= L.addDays(now, -7))) html += `<div class="notice line"><span>${T('یک هفته است پشتیبان نگرفته‌اید.')}</span>${btn('backup', T('گرفتن پشتیبان'))}</div>`;
       const due = people.filter(x => x.due && x.due <= now).sort((a, b) => (a.due < b.due ? -1 : 1));
       if (due.length) html += `<section class="card"><header><h2>${T('پیگیری‌های امروز')}</h2></header><ul class="list">${due.map(personRow).join('')}</ul></section>`;
       html += `<section class="boxes" aria-label="${T('صندوق‌ها')}">${L.ALL_IDS.map(id => boxCard(id, d)).join('')}</section>`;
@@ -250,8 +251,9 @@
       return head(T('تنظیمات و پشتیبان')) + `<div class="stack">
         <section class="card"><header><h2>${T('زبان و ظاهر')}</h2></header><div class="stack">${radio('lang', [['fa', 'فارسی'], ['tr', 'Türkçe']], lang)}${radio('theme', [['auto', T('خودکار')], ['light', T('روشن')], ['dark', T('تیره')]], theme)}
           ${installEvent ? `<div>${btn('install', T('نصب روی این دستگاه'))}</div>` : `<p class="muted small">${T('برای نصب: در کروم از منوی مرورگر «نصب برنامه»، و در آیفون از دکمه اشتراک‌گذاری سافاری «Add to Home Screen» را بزنید.')}</p>`}</div></section>
+        ${accountCard()}
         <section class="card"><header><h2>${T('پشتیبان')}</h2></header><div class="stack">
-          <p>${T('داده‌ها فقط در این مرورگر است و جایی فرستاده نمی‌شود. اگر حافظه مرورگر پاک شود یا دستگاه گم شود، فقط با فایل پشتیبان برمی‌گردد.')}</p>
+          <p>${S.status().on ? T('داده‌ها هم روی این دستگاه است و هم در حساب شما. فایل پشتیبان یک نسخه اضافه برای احتیاط است.') : T('داده‌ها فقط در این مرورگر است و جایی فرستاده نمی‌شود. اگر حافظه مرورگر پاک شود یا دستگاه گم شود، فقط با فایل پشتیبان برمی‌گردد.')}</p>
           <p class="muted small">${T('آخرین پشتیبان')}: ${L.isIso(last) ? date(last) : T('هنوز گرفته نشده')}</p>
           <div class="actions tools wrap">${btn('backup', T('گرفتن پشتیبان'), { cls: 'primary' })}${btn('restore', T('برگرداندن پشتیبان'))}</div>
           <div class="actions tools wrap">${btn('csv', T('اکسل معاملات'), { attrs: 'data-list="trades"' })}${btn('csv', T('اکسل فیش‌ها'), { attrs: 'data-list="receipts"' })}${btn('csv', T('اکسل صندوق'), { attrs: 'data-list="moves"' })}</div>
@@ -264,6 +266,60 @@
         <section class="card"><header><h2>${T('پاک کردن')}</h2></header>${btn('wipe', T('پاک کردن همه داده‌ها'), { cls: 'danger' })}</section></div>`;
     }
   };
+
+  /* ---------- account ---------- */
+
+  function syncText() {
+    const s = S.status(), wait = s.pending ? ' ' + T('{0} مورد در نوبت ارسال است.', fmt(s.pending)) : '';
+    if (s.phase === 'signin') return T('همگام‌سازی متوقف است؛ دوباره وارد حساب شوید. داده‌های این دستگاه سر جایش است.') + wait;
+    if (s.phase === 'offline') return T('الان به سرور وصل نیست. برنامه کار می‌کند و بعداً خودش همگام می‌شود.') + wait;
+    if (s.phase === 'error') return T('همگام‌سازی انجام نشد؛ خودش دوباره امتحان می‌کند.') + wait;
+    return s.pending || s.phase === 'idle' ? T('در حال همگام‌سازی…') : T('همه چیز همگام است.');
+  }
+  function accountCard() {
+    const s = S.status(), top = `<section class="card" id="account"><header><h2>${T('حساب و همگام‌سازی')}</h2></header>`;
+    const out = btn('signout', T('خروج از حساب'));
+    if (s.on && s.phase !== 'signin') return top + `<div class="stack"><p><b class="num">${esc(s.email)}</b></p><p class="muted" id="sync" role="status">${syncText()}</p><div class="actions tools wrap">${btn('password', T('تغییر رمز'))}${out}</div></div></section>`;
+    return top + `<form class="stack" data-kind="login" novalidate><p class="muted">${s.on ? syncText() : T('با یک حساب، همین دفتر روی گوشی و کامپیوتر یکی می‌شود. بدون اینترنت هم کار می‌کند.')}</p>
+      ${field(T('ایمیل'), 'email', '', 'type="email" dir="ltr" maxlength="200"').replace('autocomplete="off"', 'autocomplete="username"')}
+      ${field(T('رمز (حداقل ۸ حرف)'), 'password', '', 'type="password" dir="ltr" maxlength="70"').replace('autocomplete="off"', 'autocomplete="current-password"')}
+      <p class="error" role="alert"></p><div class="actions wrap"><button class="btn primary" value="in">${T('ورود')}</button>${s.on ? out : `<button class="btn" value="new">${T('ساخت حساب تازه')}</button>`}</div></form></section>`;
+  }
+  const WHY = {
+    offline: () => T('به سرور وصل نشد. اینترنت را ببینید و دوباره بزنید.'), invalid_credentials: () => T('ایمیل یا رمز درست نیست.'),
+    user_already_exists: () => T('با این ایمیل حساب هست؛ «ورود» را بزنید.'), email_exists: () => T('با این ایمیل حساب هست؛ «ورود» را بزنید.'),
+    weak_password: () => T('رمز ضعیف است؛ رمز بلندتری انتخاب کنید.'), same_password: () => T('رمز تازه باید با رمز قبلی فرق داشته باشد.'),
+    email_address_invalid: () => T('ایمیل را درست بنویسید.'), validation_failed: () => T('ایمیل را درست بنویسید.'),
+    over_request_rate_limit: () => T('تعداد تلاش زیاد بود؛ چند دقیقه بعد دوباره بزنید.'),
+    other_account: () => T('داده‌های این دستگاه برای حساب دیگری است. اول از آن حساب خارج شوید.')
+  };
+  const why = e => (WHY[e.code] || (() => T('انجام نشد؛ کمی بعد دوباره بزنید.')))();
+
+  let signing = false;
+  async function login(form, isNew) {
+    const f = new FormData(form), email = f.get('email').trim(), password = f.get('password'), say = s => { form.querySelector('.error').textContent = s; };
+    if (signing) return;
+    if (!/^\S+@\S+\.\S+$/.test(email)) { say(T('ایمیل را درست بنویسید.')); return; }
+    if (password.length < 8) { say(T('رمز باید حداقل ۸ حرف باشد.')); return; }
+    if (broken) { say(T('داده‌های ذخیره‌شده خوانده نشد؛ اول از تنظیمات پشتیبان را برگردانید.')); return; }
+    signing = true; say(T('چند لحظه صبر کنید…'));
+    try {
+      const s = await S.signIn(email, password, isNew);
+      const done = keep => { delete form.dataset.dirty; s.join(keep); load(); if (dialog.open) dialog.close(); render(); toast(T('وارد شدید؛ همگام‌سازی خودکار است.')); };
+      // A new account simply takes what is on the device. With an existing one, the user decides.
+      if (!s.extra || s.fresh) done(true);
+      else {
+        say('');
+        show(`<form>${titleBar(T('داده‌های این دستگاه'))}<p>${T('این دستگاه {0} مورد دارد که در حساب شما نیست. اضافه شود؟ اگر همان معاملات را قبلاً در حساب ثبت کرده‌اید، اضافه نکنید تا تکراری نشود.', fmt(s.extra))}</p><div class="actions"><button type="button" class="btn primary" id="keep">${T('اضافه کن')}</button><button type="button" class="btn danger" id="drop">${T('از این دستگاه پاک کن')}</button></div></form>`);
+        $('#keep').onclick = () => done(true); $('#drop').onclick = () => done(false);
+      }
+    } catch (e) { say(why(e)); } finally { signing = false; }
+  }
+  async function changePassword(form) {
+    const p = new FormData(form).get('password'), say = s => { form.querySelector('.error').textContent = s; };
+    if (p.length < 8) { say(T('رمز باید حداقل ۸ حرف باشد.')); return; }
+    try { await S.setPassword(p); dialog.close(); toast(T('رمز عوض شد')); } catch (e) { say(why(e)); }
+  }
 
   function personRow(c) {
     const b = c.cur.IRT.balance, other = L.CUR_IDS.filter(id => c.cur[id].balance).length, late = c.due && c.due <= L.today();
@@ -297,8 +353,22 @@
     return { tab, html: pages[tab] };
   }
 
+  // New data came from another device. Never redraw under the user's typing: wait until it is done.
+  function refresh() {
+    const at = document.activeElement;
+    if (dialog.open || view.querySelector('form[data-dirty]')) stale = true;
+    else if (at && view.contains(at) && at.dataset.filter && $('#results')) redrawResults();
+    else render(true);
+  }
+  function redrawResults() {
+    const page = document.createElement('div');
+    page.innerHTML = currentPage().html();
+    $('#results').replaceWith(page.querySelector('#results'));
+  }
+
   function render(keepScroll) {
     const { tab, html } = currentPage();
+    stale = false;
     view.innerHTML = html();
     view.querySelectorAll('[data-top]').forEach(el => { el.style.top = el.dataset.top + '%'; if (el.dataset.height) el.style.height = el.dataset.height + '%'; });
     document.querySelectorAll('.nav a').forEach(a => {
@@ -343,7 +413,7 @@
     const curs = (kind === 'trade' ? L.CUR_IDS : L.ALL_IDS).map(id => [id, cur(id)]);
     repeat = '';
     const top = { trade: () => seg('side', [['buy', T('خرید')], ['sell', T('فروش')]], x.side), receipt: () => seg('dir', [['in', T('دریافت از مشتری')], ['out', T('پرداخت به مشتری')]], x.dir), move: () => seg('dir', [['expense', T('هزینه')], ['in', T('واریز')], ['out', T('برداشت')]], x.dir) }[kind]();
-    show(`<form novalidate data-kind="${kind}" data-n="${item ? item.n : ''}">${titleBar(item ? T('ویرایش {0}', NAMES[kind]) : T('ثبت تازه'))}
+    show(`<form novalidate data-kind="${kind}" data-n="${item ? item.n : ''}" data-new="${item ? '' : newN()}">${titleBar(item ? T('ویرایش {0}', NAMES[kind]) : T('ثبت تازه'))}
       ${item ? '' : seg('kind', Object.entries(NAMES), kind, 'tabs')}${top}${seg('cur', curs, x.cur, 'grid')}
       ${kind === 'trade' ? `<div class="pair">${field(T('مقدار'), 'amount', exact(x.amount), N)}${field(T('نرخ (تومان)'), 'rate', exact(x.rate), N)}</div><div class="sum" id="sum"></div>` : field(T('مبلغ'), 'amount', exact(x.amount), N)}
       ${kind === 'move' ? '' : field(kind === 'trade' ? T('مشتری (اختیاری)') : T('مشتری'), 'customer', x.customer, 'list="names" maxlength="80"')}
@@ -368,7 +438,7 @@
   function preview() {
     const form = dialog.querySelector('form'), box = $('#sum'), { error, item } = readForm(form);
     if (error) { box.innerHTML = `<div><span class="muted">${T('جمع')}</span><b>—</b></div>`; return; }
-    const next = copy(), n = +form.dataset.n || next.seq + 1;
+    const next = copy(), n = +form.dataset.n || +form.dataset.new;
     next.trades = next.trades.filter(t => t.n !== n).concat(Object.assign(item, { n }));
     const c = L.compute(next), t = c.rows.find(x => x.n === n), left = c.cash[item.cur].qty;
     box.innerHTML = `<div><span class="muted">${T('جمع')}</span><b>${money(t.total)}</b></div>` +
@@ -389,7 +459,7 @@
       say(T('فیشی با همین شماره و مبلغ قبلاً ثبت شده. اگر تکراری نیست، دوباره ذخیره را بزنید.'));
       return;
     }
-    if (n) list[at] = Object.assign(item, { n }); else list.push(Object.assign(item, { n: ++next.seq }));
+    if (n) list[at] = Object.assign(item, { n }); else { next.seq = +form.dataset.new; list.push(Object.assign(item, { n: next.seq })); }
     if (!commit(next)) return;
     dialog.close(); render(true); toast(T('ذخیره شد'));
   }
@@ -465,7 +535,7 @@
     const next = copy();
     next.opening.IRT = v.IRT;
     L.CUR_IDS.forEach(id => { next.opening[id] = { qty: v[id + '-qty'], rate: v[id + '-rate'] }; });
-    if (commit(next)) toast(T('موجودی اول ذخیره شد'));
+    if (commit(next)) { delete form.dataset.dirty; toast(T('موجودی اول ذخیره شد')); if (stale) refresh(); }
   }
 
   function confirmBox(title, text, label, fn) {
@@ -542,9 +612,12 @@
     rates: openRates,
     close: () => dialog.close(),
     delete: b => {
-      const before = copy(), next = copy(), k = LISTS[b.dataset.kind];
+      const next = copy(), k = LISTS[b.dataset.kind], gone = next[k].find(x => x.n === +b.dataset.n);
       next[k] = next[k].filter(x => x.n !== +b.dataset.n);
-      if (commit(next)) { dialog.close(); render(true); toast(T('حذف شد'), T('برگردان'), () => { if (commit(before)) render(true); }); }
+      if (!commit(next)) return;
+      dialog.close(); render(true);
+      // Puts back this one entry only: others may have changed meanwhile on another device.
+      if (gone) toast(T('حذف شد'), T('برگردان'), () => { const back = copy(); back[k].push(gone); if (commit(back)) render(true); });
     },
     'due-done': b => {
       const next = copy(), p = next.people.find(x => L.nameKey(x.name) === b.dataset.key);
@@ -564,7 +637,12 @@
       pref(BACKUP, L.today()); render(true);
     },
     restore: () => $('#file').click(),
-    wipe: () => confirmBox(T('پاک کردن همه داده‌ها'), T('همه معاملات، فیش‌ها، صندوق‌ها و مشتری‌ها از این دستگاه پاک می‌شود و فقط با فایل پشتیبان برمی‌گردد.'), T('همه را پاک کن'), () => { broken = false; if (commit(L.emptyState())) { render(); toast(T('پاک شد')); } }),
+    password: () => show(`<form novalidate data-kind="password">${titleBar(T('تغییر رمز'))}${field(T('رمز تازه (حداقل ۸ حرف)'), 'password', '', 'type="password" dir="ltr" maxlength="70"').replace('autocomplete="off"', 'autocomplete="new-password"')}<p class="error" role="alert"></p><div class="actions"><button class="btn primary">${T('ذخیره')}</button></div></form>`),
+    signout: () => {
+      const n = S.status().pending;
+      confirmBox(T('خروج از حساب'), n ? T('{0} مورد هنوز به حساب نرسیده و با خروج از بین می‌رود. بهتر است اول به اینترنت وصل شوید.', fmt(n)) : T('داده‌ها از این دستگاه پاک می‌شود ولی در حساب شما می‌ماند.'), T('خروج'), () => { S.signOut(); load(); render(); toast(T('از حساب خارج شدید')); });
+    },
+    wipe: () => confirmBox(T('پاک کردن همه داده‌ها'), S.status().on ? T('همه معاملات، فیش‌ها، صندوق‌ها و مشتری‌ها از حساب و همه دستگاه‌ها پاک می‌شود و فقط با فایل پشتیبان برمی‌گردد.') : T('همه معاملات، فیش‌ها، صندوق‌ها و مشتری‌ها از این دستگاه پاک می‌شود و فقط با فایل پشتیبان برمی‌گردد.'), T('همه را پاک کن'), () => { broken = false; if (commit(L.emptyState())) { render(); toast(T('پاک شد')); } }),
     install: async () => { const e = installEvent; installEvent = null; if (e) await e.prompt(); render(true); }
   };
 
@@ -577,7 +655,7 @@
 
   document.addEventListener('submit', e => {
     e.preventDefault();
-    const f = e.target, save = { person: savePerson, people: savePeople, rates: saveRates }[f.dataset.kind];
+    const f = e.target, save = { person: savePerson, people: savePeople, rates: saveRates, password: changePassword, login: x => login(x, !!e.submitter && e.submitter.value === 'new') }[f.dataset.kind];
     if (f.id === 'opening') saveOpening(f); else if (save) save(f); else if (f.dataset.kind) saveEntry(f);
   });
 
@@ -606,11 +684,11 @@
   document.addEventListener('input', e => {
     const x = e.target;
     if (x.matches('input.n') && x.name !== 'ref') group(x, e);
+    const typing = x.closest('#opening, form[data-kind=login]');
+    if (typing) typing.dataset.dirty = '1';
     if (x.dataset.filter) {
       filters[x.dataset.filter] = x.value; limit = 100;
-      const page = document.createElement('div');
-      page.innerHTML = currentPage().html();
-      $('#results').replaceWith(page.querySelector('#results'));
+      redrawResults();
     } else if (x.name === 'theme') { pref(THEME, x.value); setTheme(); }
     else if (x.name === 'lang') { pref(LANG, x.value); setLang(x.value); render(true); }
     else if (x.name === 'hasDue') $('#due').hidden = !x.checked;
@@ -621,8 +699,8 @@
 
   window.addEventListener('hashchange', () => { resetFilters(); if (dialog.open) dialog.close(); render(); view.focus({ preventScroll: true }); });
   // Another tab saved: take its data, so that this one never writes over it.
-  window.addEventListener('storage', e => { if (e.key === KEY || e.key === null) { load(); if (!dialog.open) render(true); } });
-  dialog.addEventListener('close', () => { dialog.innerHTML = ''; });
+  window.addEventListener('storage', e => { if (e.key === S.DATA || e.key === null) { load(); refresh(); } });
+  dialog.addEventListener('close', () => { dialog.innerHTML = ''; if (stale) refresh(); });
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', setTheme);
   window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvent = e; if (location.hash === '#/settings') render(true); });
 
@@ -637,4 +715,10 @@
   }
 
   setLang(pref(LANG)); load(); setTheme(); render();
+  S.start(changed => {
+    if (changed) load();
+    const line = $('#sync');
+    if (changed || (S.status().phase === 'signin' && !view.querySelector('form[data-kind=login]'))) refresh();
+    else if (line) line.textContent = syncText();
+  });
 })();
