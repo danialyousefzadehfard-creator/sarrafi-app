@@ -13,7 +13,9 @@
   const get = key => JSON.parse(localStorage.getItem(key) || 'null');
   const put = (key, value) => localStorage.setItem(key, JSON.stringify(value));
   // uid: whose data this is ('' = no account). pending: path -> number of the change. cursor: last rev fetched.
-  const meta = () => get(META) || { uid: '', cursor: 0, count: 0, pending: {} };
+  // v goes up when entries get a new field: an older version left it out, so all is fetched again.
+  const V = 2;
+  const meta = () => { const m = get(META) || { uid: '', cursor: 0, count: 0, pending: {} }; if (m.v !== V) { m.v = V; m.cursor = 0; } return m; };
   const fail = code => Object.assign(new Error(code), { code });
 
   /* ---------- the ledger as a set of entries ---------- */
@@ -177,7 +179,7 @@
     return {
       extra: differs().length, fresh: there.size === 0,
       join(keep) {
-        const all = new Map(there), next = { uid: s.uid, cursor, count: 0, pending: {} };
+        const all = new Map(there), next = { v: V, uid: s.uid, cursor, count: 0, pending: {} };
         let n = Math.max(Date.now(), ...[...there.values()].map(x => x.n || 0));
         if (keep) differs().forEach(([p, x]) => {
           // The same number for another entry on the account: this one gets a number of its own.

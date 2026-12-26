@@ -23,6 +23,8 @@ Rules
 - New currency: one line in `CURRENCIES` (core.js) and its name in i18n.js. Its cash box and forms follow.
 - Each box has a book quantity (trades and moves) and an in-hand one (`inHand`: book less what customers owe). Moves never change the average cost; expenses lower net profit.
 - A trade with `settled` counts as received and paid at once, so it leaves no customer balance.
+- `people[].debts` holds what was open before this ledger, by currency (positive: the customer owes the user). It counts in balances, boxes and capital, never in average cost or profit.
+- A new field on a saved entry: also raise `V` in sync.js, so that updated devices fetch everything again.
 - Escape all user text with `esc()`. The CSP forbids inline styles and scripts.
 - Local first: `commit()` writes this device's copy, marks changed entries as pending, and `Sync` sends them later. Never make saving wait for the network.
 - One row per entry, id `trades/n<n>` or `people/<Sync.idOf(name)>`, `data` null once deleted. The server numbers rows with `rev`; the last one to arrive wins.

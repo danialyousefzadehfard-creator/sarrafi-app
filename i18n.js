@@ -34,6 +34,10 @@ window.TR = {
   'مشتری نمونه': 'Örnek müşteri', 'اجاره': 'Kira', 'کارمزد بانک': 'Banka komisyonu', 'معمولاً عصرها جواب می‌دهد.': 'Genelde akşamları cevap verir.', 'یادآوری تسویه تومان': 'Toman ödemesini hatırlat', 'داده نمونه است؛ از تنظیمات پاکش کنید.': 'Bunlar örnek veri, ayarlardan silebilirsiniz.',
   'حذف شد': 'Silindi', 'برگردان': 'Geri al', 'پیگیری انجام شد': 'Takip tamamlandı', 'داده‌ها خوانده نشد؛ پشتیبان گرفته نشد.': 'Veriler okunamadı, yedek alınmadı.', 'همه معاملات، فیش‌ها، صندوق‌ها و مشتری‌ها از این دستگاه پاک می‌شود و فقط با فایل پشتیبان برمی‌گردد.': 'Tüm işlemler, dekontlar, kasalar ve müşteriler bu cihazdan silinir ve yalnızca yedek dosyasıyla geri gelir.', 'همه را پاک کن': 'Hepsini sil', 'پاک شد': 'Silindi', 'نسخه تازه آماده است': 'Yeni sürüm hazır', 'به‌روز کن': 'Güncelle',
   'جمع طلب و بدهی': 'Toplam alacak ve borç', 'طلب من': 'Alacağım', 'بدهی من': 'Borcum',
+  'مانده قبلی': 'Önceki bakiye', 'طلب و بدهی قبلی': 'Önceki alacak ve borç', 'از طلب و بدهی قبلی': 'Önceki alacak ve borçtan', 'اگر از قبل حسابی با این مشتری مانده، اینجا بنویسید.': 'Bu müşteriyle önceden kalan hesap varsa buraya yazın.',
+  'طلب یا بدهی‌ای که قبل از این دفتر مانده. در همه حساب‌ها می‌آید ولی سود را عوض نمی‌کند.': 'Bu defterden önce kalan alacak veya borç. Tüm hesaplara girer ama kârı değiştirmez.',
+  'برای این مشتری قبلاً {0} {1} نوشته شده. اگر دوباره ذخیره را بزنید، این مبلغ جای آن را می‌گیرد.': 'Bu müşteri için daha önce {0} {1} yazılmış. Tekrar kaydederseniz bu tutar onun yerine geçer.',
+  'نرخ امروز {0} را بنویسید تا طلب و بدهی قبلی آن در کل سرمایه حساب شود.': '{0} için bugünün kurunu yazın, önceki alacak ve borç toplam sermayeye girsin.',
   // account and sync
   'حساب و همگام‌سازی': 'Hesap ve eşitleme', 'ورود': 'Giriş yap', 'ساخت حساب تازه': 'Yeni hesap aç', 'خروج از حساب': 'Hesaptan çık', 'خروج': 'Çık', 'تغییر رمز': 'Şifreyi değiştir', 'ایمیل': 'E-posta', 'رمز (حداقل ۸ حرف)': 'Şifre (en az 8 karakter)', 'رمز تازه (حداقل ۸ حرف)': 'Yeni şifre (en az 8 karakter)',
   'برای داشتن همین داده‌ها روی گوشی و کامپیوتر، وارد حساب شوید.': 'Aynı veriler telefonda ve bilgisayarda olsun diye hesaba girin.',

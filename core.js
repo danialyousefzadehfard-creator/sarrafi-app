@@ -119,17 +119,19 @@
      change the average. An expense also lowers the net profit, at that average.
      log[cur] is every change of a box with the quantity after it. */
   function compute(state) {
-    const cash = {}, log = {};
+    const cash = {}, log = {}, old = {};
     ALL_IDS.forEach(id => {
       const o = id === 'IRT' ? { qty: state.opening.IRT, rate: 1 } : state.opening[id];
       cash[id] = { qty: o.qty, avg: o.rate, profit: 0 };
       log[id] = [];
+      // Debts from before this ledger belong to the box, but never touch average cost or profit.
+      old[id] = clean(state.people.reduce((a, p) => a + ((p.debts && p.debts[id]) || 0), 0));
     });
     const rows = [], moves = [];
     let profit = 0, expense = 0, missing = 0;
     const shift = (id, delta, kind, item) => {
       cash[id].qty = clean(cash[id].qty + delta);
-      log[id].push({ kind, item, delta, after: cash[id].qty, date: item.date, n: item.n });
+      log[id].push({ kind, item, delta, after: clean(cash[id].qty + old[id]), date: item.date, n: item.n });
     };
 
     state.trades.map(x => ({ x, trade: true })).concat(state.moves.map(x => ({ x, trade: false })))
@@ -159,6 +161,7 @@
         shift(x.cur, buy ? x.amount : -x.amount, 'trade', row);
         shift('IRT', buy ? -total : total, 'trade', row);
       });
+    ALL_IDS.forEach(id => { cash[id].qty = clean(cash[id].qty + old[id]); cash[id].old = old[id]; });
     return { cash, log, rows, moves, profit, expense, net: clean(profit - expense), missing };
   }
 
@@ -166,7 +169,7 @@
      currency's own balance. A trade settled on the spot counts as received and paid at once. */
   function customers(state, rows) {
     const map = new Map();
-    const box = () => ({ bought: 0, sold: 0, received: 0, paid: 0, balance: 0 });
+    const box = () => ({ old: 0, bought: 0, sold: 0, received: 0, paid: 0, balance: 0 });
     const get = name => {
       const k = nameKey(name);
       if (!map.has(k)) {
@@ -178,7 +181,7 @@
     };
     const add = (o, f, x) => { o[f] = clean(o[f] + x); };
     const seen = (c, date) => { c.count++; if (date > c.last) c.last = date; };
-    state.people.forEach(p => { Object.assign(get(p.name), { phone: p.phone, note: p.note, due: p.due, dueText: p.dueText }); });
+    state.people.forEach(p => { Object.assign(get(p.name), { phone: p.phone, note: p.note, due: p.due, dueText: p.dueText }); ALL_IDS.forEach(id => { get(p.name).cur[id].old = (p.debts && p.debts[id]) || 0; }); });
     rows.forEach(t => {
       if (!nameKey(t.customer)) return;
       const c = get(t.customer), buy = t.side === 'buy', f = buy ? 'bought' : 'sold';
@@ -201,7 +204,7 @@
     list.forEach(c => ALL_IDS.forEach(id => {
       // Toman goes the other way: selling currency to someone makes them owe toman.
       const x = c.cur[id], traded = id === 'IRT' ? x.sold - x.bought : x.bought - x.sold;
-      x.balance = clean(traded - x.received + x.paid);
+      x.balance = clean(x.old + traded - x.received + x.paid);
     }));
     return list;
   }
@@ -276,17 +279,32 @@
       const name = cleanName(text(p.name, 80)), k = nameKey(name);
       if (!k || keys.has(k)) return;
       keys.add(k);
-      s.people.push({ name, phone: text(p.phone, 30), note: text(p.note, 500), due: p.due ? date(p.due) : '', dueText: text(p.dueText, 200) });
+      // debts: what was open before this ledger, by currency. Positive: the customer owes the user.
+      const debts = {}, d = p.debts || {};
+      ALL_IDS.forEach(id => { if (d[id] !== undefined && (typeof d[id] !== 'number' || !isFinite(d[id]))) bad(); if (d[id]) debts[id] = d[id]; });
+      s.people.push({ name, phone: text(p.phone, 30), note: text(p.note, 500), due: p.due ? date(p.due) : '', dueText: text(p.dueText, 200), debts });
     });
     return s;
   }
 
   // Saves a customer's details. A new name is carried into all their entries.
   function savePerson(state, oldName, person) {
-    const from = nameKey(oldName), to = nameKey(person.name);
+    const from = nameKey(oldName), to = nameKey(person.name), debts = {};
+    // Two customers made into one: their old debts add up.
+    state.people.filter(p => [from, to].includes(nameKey(p.name))).forEach(p => ALL_IDS.forEach(id => { const x = clean((debts[id] || 0) + ((p.debts && p.debts[id]) || 0)); if (x) debts[id] = x; else delete debts[id]; }));
+    person.debts = debts;
     state.people = state.people.filter(p => nameKey(p.name) !== from && nameKey(p.name) !== to);
     state.people.push(person);
     if (from) state.trades.concat(state.receipts).forEach(x => { if (nameKey(x.customer) === from) x.customer = person.name; });
+    return state;
+  }
+
+  // Sets what was open with a customer before this ledger; 0 removes it. Adds the customer if new.
+  function setDebt(state, name, id, amount) {
+    let p = state.people.find(x => nameKey(x.name) === nameKey(name));
+    if (!p) state.people.push(p = { name: cleanName(name), phone: '', note: '', due: '', dueText: '', debts: {} });
+    p.debts = Object.assign({}, p.debts);
+    if (amount) p.debts[id] = amount; else delete p.debts[id];
     return state;
   }
 
@@ -299,7 +317,7 @@
       const m = /^(.*?)[\s,،;:]*((?:\+|00)?[\d۰-۹٠-٩][\d۰-۹٠-٩\s-]{6,})?$/.exec(line.trim()), name = cleanName(m[1]).slice(0, 80);
       if (!name || known.has(nameKey(name))) return;
       known.add(nameKey(name));
-      state.people.push({ name, phone: (m[2] || '').trim().slice(0, 30), note: '', due: '', dueText: '' });
+      state.people.push({ name, phone: (m[2] || '').trim().slice(0, 30), note: '', due: '', dueText: '', debts: {} });
       added++;
     });
     return added;
@@ -314,5 +332,5 @@
   }
   const toCsv = table => '\ufeff' + table.map(r => r.map(csvCell).join(',')).join('\r\n');
 
-  root.Ledger = { CURRENCIES, CUR_IDS, ALL_IDS, CALENDARS, emptyState, toLatinDigits, parseNum, guessNumber, cleanName, nameKey, intlPhone, isIso, addDays, toJalali, fromJalali, today, inOrder, compute, customers, inHand, capital, daily, readBackup, savePerson, addPeople, toCsv };
+  root.Ledger = { CURRENCIES, CUR_IDS, ALL_IDS, CALENDARS, emptyState, toLatinDigits, parseNum, guessNumber, cleanName, nameKey, intlPhone, isIso, addDays, toJalali, fromJalali, today, inOrder, compute, customers, inHand, capital, daily, readBackup, savePerson, addPeople, setDebt, toCsv };
 })(typeof window !== 'undefined' ? window : globalThis);
