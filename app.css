@@ -121,6 +121,9 @@ a.box:hover { border-color: var(--brand); }
 .avatar { width: 40px; height: 40px; border-radius: 13px; display: grid; place-items: center; background: var(--brand-soft); font-weight: 700; }
 .day { font-size: 13px; font-weight: 650; color: var(--muted); padding: 14px 4px 4px; }
 
+.debts { margin-bottom: 14px; } .debts tr:last-child td { border-bottom: 0; }
+.row .side b { white-space: nowrap; }
+
 /* tables */
 .scroll { overflow-x: auto; margin: 0 -18px; padding: 0 18px; }
 table { font-variant-numeric: tabular-nums; width: 100%; border-collapse: collapse; font-size: 14px; }

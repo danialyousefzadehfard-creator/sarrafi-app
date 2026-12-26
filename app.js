@@ -201,12 +201,12 @@
 
     customers() {
       const q = L.nameKey(L.toLatinDigits(filters.q)), now = L.today();
-      const test = { '': () => true, owes: c => c.cur.IRT.balance > 0, owed: c => c.cur.IRT.balance < 0, due: c => c.due };
+      const test = { '': () => true, owes: c => L.ALL_IDS.some(id => c.cur[id].balance > 0), owed: c => L.ALL_IDS.some(id => c.cur[id].balance < 0), due: c => c.due };
       const list = data().people.filter(c => test[filters.side](c) && (c.key.includes(q) || (q && L.toLatinDigits(c.phone).includes(q)) || L.nameKey(c.note).includes(q)))
-        .sort((a, b) => (b.due && b.due <= now) - (a.due && a.due <= now) || Math.abs(b.cur.IRT.balance) - Math.abs(a.cur.IRT.balance) || (a.last < b.last ? 1 : -1));
+        .sort((a, b) => (b.due && b.due <= now) - (a.due && a.due <= now) || Math.abs(b.cur.IRT.balance) - Math.abs(a.cur.IRT.balance) || L.ALL_IDS.some(id => b.cur[id].balance) - L.ALL_IDS.some(id => a.cur[id].balance) || (a.last < b.last ? 1 : -1));
       return head(T('مشتری‌ها'), btn('people', T('افزودن گروهی')) + btn('person', T('مشتری تازه'), { cls: 'primary', icon: 'plus' })) +
         `<div class="filters"><input type="search" data-filter="q" value="${esc(filters.q)}" placeholder="${T('نام، تلفن یا یادداشت')}" aria-label="${T('جستجو')}"><select data-filter="side" aria-label="${T('نوع')}">${options([['', T('همه')], ['owes', T('بدهکار به من')], ['owed', T('طلبکار از من')], ['due', T('پیگیری دارد')]], filters.side)}</select></div>
-        <div id="results">${list.length ? `<div class="card"><ul class="list">${list.map(personRow).join('')}</ul></div>` : `<div class="card empty"><p>${T('مشتری‌ای پیدا نشد. با ثبت معامله یا فیش، نام مشتری خودش اینجا می‌آید.')}</p></div>`}</div>`;
+        <div id="results">${list.length ? `${debts(list)}<div class="card"><ul class="list">${list.map(personRow).join('')}</ul></div>` : `<div class="card empty"><p>${T('مشتری‌ای پیدا نشد. با ثبت معامله یا فیش، نام مشتری خودش اینجا می‌آید.')}</p></div>`}</div>`;
     },
 
     customer(key) {
@@ -321,10 +321,19 @@
     try { await S.setPassword(p); dialog.close(); toast(T('رمز عوض شد')); } catch (e) { say(why(e)); }
   }
 
+  // Totals of the customers shown, for every currency that has a balance.
+  function debts(list) {
+    const sum = (id, f) => list.reduce((a, c) => a + Math.max(f * c.cur[id].balance, 0), 0), ids = L.ALL_IDS.filter(id => sum(id, 1) || sum(id, -1));
+    if (!ids.length) return '';
+    return `<section class="card debts"><header><h2>${T('جمع طلب و بدهی')}</h2></header><div class="scroll"><table><thead><tr><th>${T('ارز')}</th><th>${T('طلب من')}</th><th>${T('بدهی من')}</th></tr></thead><tbody>${ids.map(id => `<tr><td>${cur(id)}</td><td>${num(sum(id, 1), sum(id, 1) ? 'good' : 'muted')}</td><td>${num(sum(id, -1), sum(id, -1) ? 'bad' : 'muted')}</td></tr>`).join('')}</tbody></table></div></section>`;
+  }
+
   function personRow(c) {
-    const b = c.cur.IRT.balance, other = L.CUR_IDS.filter(id => c.cur[id].balance).length, late = c.due && c.due <= L.today();
+    const late = c.due && c.due <= L.today();
     const sub = c.due ? `${dayName(c.due)} · ${esc(c.dueText || T('پیگیری'))}` : c.last ? dayName(c.last) : digits(esc(c.phone)) || T('بدون معامله');
-    return `<li><a class="row" href="#/c/${encodeURIComponent(c.key)}"><span class="avatar">${esc(Array.from(c.name)[0])}</span><span class="main"><b>${esc(c.name)}</b><span class="${late ? 'late' : ''}">${sub}</span></span><span class="side"><b class="${tone(b)}">${num(Math.abs(b))}</b><span>${b || !other ? status(b) : T('مانده ارزی دارد')}</span></span></a></li>`;
+    // Every currency with a balance: first what the customer owes, then what the user owes.
+    const sides = [1, -1].map(f => { const ids = L.ALL_IDS.filter(id => c.cur[id].balance * f > 0); return ids.length ? `<span>${status(f)}</span>` + ids.map(id => `<b class="${tone(f)}">${money(Math.abs(c.cur[id].balance), id)}</b>`).join('') : ''; }).join('');
+    return `<li><a class="row" href="#/c/${encodeURIComponent(c.key)}"><span class="avatar">${esc(Array.from(c.name)[0])}</span><span class="main"><b>${esc(c.name)}</b><span class="${late ? 'late' : ''}">${sub}</span></span><span class="side">${sides || `<span>${status(0)}</span>`}</span></a></li>`;
   }
 
   /* One bar a day for 14 days, oldest first in reading order. */
