@@ -203,7 +203,7 @@
       const test = { '': () => true, owes: c => c.cur.IRT.balance > 0, owed: c => c.cur.IRT.balance < 0, due: c => c.due };
       const list = data().people.filter(c => test[filters.side](c) && (c.key.includes(q) || (q && L.toLatinDigits(c.phone).includes(q)) || L.nameKey(c.note).includes(q)))
         .sort((a, b) => (b.due && b.due <= now) - (a.due && a.due <= now) || Math.abs(b.cur.IRT.balance) - Math.abs(a.cur.IRT.balance) || (a.last < b.last ? 1 : -1));
-      return head(T('مشتری‌ها'), btn('person', T('مشتری تازه'), { cls: 'primary', icon: 'plus' })) +
+      return head(T('مشتری‌ها'), btn('people', T('افزودن گروهی')) + btn('person', T('مشتری تازه'), { cls: 'primary', icon: 'plus' })) +
         `<div class="filters"><input type="search" data-filter="q" value="${esc(filters.q)}" placeholder="${T('نام، تلفن یا یادداشت')}" aria-label="${T('جستجو')}"><select data-filter="side" aria-label="${T('نوع')}">${options([['', T('همه')], ['owes', T('بدهکار به من')], ['owed', T('طلبکار از من')], ['due', T('پیگیری دارد')]], filters.side)}</select></div>
         <div id="results">${list.length ? `<div class="card"><ul class="list">${list.map(personRow).join('')}</ul></div>` : `<div class="card empty"><p>${T('مشتری‌ای پیدا نشد. با ثبت معامله یا فیش، نام مشتری خودش اینجا می‌آید.')}</p></div>`}</div>`;
     },
@@ -404,6 +404,18 @@
       <p class="error" role="alert"></p><div class="actions"><button class="btn primary">${T('ذخیره')}</button></div></form>`);
   }
 
+  function openPeople() {
+    show(`<form novalidate data-kind="people">${titleBar(T('افزودن گروهی'))}<label class="field"><span>${T('هر مشتری در یک خط. تلفن را می‌توانید بعد از نام بنویسید.')}</span><textarea name="names" rows="10"></textarea></label>
+      <p class="error" role="alert"></p><div class="actions"><button class="btn primary">${T('افزودن')}</button></div></form>`);
+    dialog.querySelector('textarea').focus();
+  }
+
+  function savePeople(form) {
+    const next = copy(), added = L.addPeople(next, new FormData(form).get('names'));
+    if (!added) { form.querySelector('.error').textContent = T('نام تازه‌ای پیدا نشد.'); return; }
+    if (commit(next)) { dialog.close(); render(true); toast(T('{0} مشتری اضافه شد', fmt(added))); }
+  }
+
   function savePerson(form) {
     const f = new FormData(form), name = L.cleanName(f.get('name')), old = form.dataset.old, due = f.get('hasDue') ? readDate(f) : '';
     const error = !name ? T('نام مشتری را بنویسید.') : due === null ? T('این ماه چنین روزی ندارد؛ تاریخ را درست کنید.') : '';
@@ -526,6 +538,7 @@
     new: b => { const x = b.dataset, preset = {}; if (x.name) preset.customer = x.name; if (x.cur) preset.cur = x.cur; if (x.dir) preset.dir = x.dir; if (x.amount) preset.amount = +x.amount; openForm(x.kind || 'trade', null, preset); },
     edit: b => { const x = state[LISTS[b.dataset.kind]].find(y => y.n === +b.dataset.n); if (x) openForm(b.dataset.kind, x); },
     person: b => openPerson(b.dataset.key),
+    people: openPeople,
     rates: openRates,
     close: () => dialog.close(),
     delete: b => {
@@ -564,7 +577,7 @@
 
   document.addEventListener('submit', e => {
     e.preventDefault();
-    const f = e.target, save = { person: savePerson, rates: saveRates }[f.dataset.kind];
+    const f = e.target, save = { person: savePerson, people: savePeople, rates: saveRates }[f.dataset.kind];
     if (f.id === 'opening') saveOpening(f); else if (save) save(f); else if (f.dataset.kind) saveEntry(f);
   });
 

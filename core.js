@@ -290,6 +290,21 @@
     return state;
   }
 
+  // One customer a line, with a phone number after the name if there is one.
+  // Names already known are left alone. Gives how many were added.
+  function addPeople(state, text) {
+    const known = new Set(state.people.concat(state.trades.map(t => ({ name: t.customer })), state.receipts.map(r => ({ name: r.customer }))).map(p => nameKey(p.name)));
+    let added = 0;
+    String(text).split(/\r?\n/).forEach(line => {
+      const m = /^(.*?)[\s,،;:]*((?:\+|00)?[\d۰-۹٠-٩][\d۰-۹٠-٩\s-]{6,})?$/.exec(line.trim()), name = cleanName(m[1]).slice(0, 80);
+      if (!name || known.has(nameKey(name))) return;
+      known.add(nameKey(name));
+      state.people.push({ name, phone: (m[2] || '').trim().slice(0, 30), note: '', due: '', dueText: '' });
+      added++;
+    });
+    return added;
+  }
+
   // A leading =, +, - or @ would run as a formula when the file is opened in Excel.
   function csvCell(v) {
     if (typeof v === 'number') return String(v);
@@ -299,5 +314,5 @@
   }
   const toCsv = table => '\ufeff' + table.map(r => r.map(csvCell).join(',')).join('\r\n');
 
-  root.Ledger = { CURRENCIES, CUR_IDS, ALL_IDS, CALENDARS, emptyState, toLatinDigits, parseNum, guessNumber, cleanName, nameKey, intlPhone, isIso, addDays, toJalali, fromJalali, today, inOrder, compute, customers, inHand, capital, daily, readBackup, savePerson, toCsv };
+  root.Ledger = { CURRENCIES, CUR_IDS, ALL_IDS, CALENDARS, emptyState, toLatinDigits, parseNum, guessNumber, cleanName, nameKey, intlPhone, isIso, addDays, toJalali, fromJalali, today, inOrder, compute, customers, inHand, capital, daily, readBackup, savePerson, addPeople, toCsv };
 })(typeof window !== 'undefined' ? window : globalThis);
