@@ -1,0 +1,22 @@
+/* Change VERSION with every release: that is what makes installed apps update. */
+const PREFIX = 'sarrafi-ledger-', VERSION = PREFIX + 'v1';
+const FILES = ['./', 'app.css', 'core.js', 'app.js', 'manifest.webmanifest', 'fonts/Vazirmatn.woff2', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
+
+self.addEventListener('install', e => {
+  e.waitUntil(caches.open(VERSION).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))));
+});
+
+// Other apps can share this address, so only this app's own old caches are removed.
+self.addEventListener('activate', e => {
+  e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k.startsWith(PREFIX) && k !== VERSION).map(k => caches.delete(k)))).then(() => self.clients.claim()));
+});
+
+self.addEventListener('message', e => { if (e.data === 'activate') self.skipWaiting(); });
+
+self.addEventListener('fetch', e => {
+  if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin) return;
+  e.respondWith(caches.open(VERSION).then(async c => {
+    const hit = await c.match(e.request.mode === 'navigate' ? './' : e.request, { ignoreSearch: true });
+    return hit || fetch(e.request);
+  }));
+});

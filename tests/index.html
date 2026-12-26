@@ -1,0 +1,60 @@
+<!DOCTYPE html><meta charset="utf-8"><iframe id="f" width="1100" height="800"></iframe><script src="/core.js"></script><script>
+// These tests clear the app's storage, so they refuse to run anywhere but on localhost.
+if(location.hostname!=='localhost'){ document.body.textContent='Local only.'; throw new Error('local only'); }
+const out=[]; let bad=0; const L=Ledger;
+const eq=(n,a,b)=>{const x=JSON.stringify(a),y=JSON.stringify(b),ok=x===y; if(!ok)bad++; out.push((ok?'ok   ':'FAIL ')+n+(ok?'':` got ${x} want ${y}`));};
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+const throws=f=>{try{f();return false}catch(e){return true}};
+(async()=>{ try{
+ // numbers
+ eq('fa digits',L.parseNum('۱۲٬۳۴۵٫۵'),12345.5); eq('arabic digits',L.parseNum('٤٥'),45); eq('commas',L.parseNum('1,000,000'),1000000); eq('junk is NaN',isNaN(L.parseNum('12a')),true); eq('empty is NaN',isNaN(L.parseNum('')),true);
+ // dates
+ eq('nowruz 1405',L.toJalali('2026-03-21'),{y:1405,m:1,d:1}); eq('sheet: Dey 1405 starts',L.fromJalali(1405,10,1),'2026-12-22');
+ let rt=0,iso='2015-01-01'; for(let i=0;i<9000;i++){const j=L.toJalali(iso); if(L.fromJalali(j.y,j.m,j.d)!==iso)rt++; iso=L.addDays(iso,1);} eq('9000 days round trip',rt,0);
+ eq('31 Mehr does not exist',L.fromJalali(1405,7,31),null); eq('leap 1403',L.monthLength(1403,12),30); eq('non-leap 1405',L.monthLength(1405,12),29);
+ // ledger, against the Sheet's formulas
+ const s=L.emptyState(); const T=(date,side,amount,rate,customer='A',cur='USD')=>s.trades.push({n:++s.seq,date,side,cur,amount,rate,customer,ref:'',note:''});
+ T('2026-12-22','buy',100,100);T('2026-12-22','buy',100,120);T('2026-12-23','sell',50,130,'a ');
+ s.receipts.push({n:++s.seq,date:'2026-12-23',dir:'in',cur:'IRT',amount:500,customer:'A',ref:'',note:''},{n:++s.seq,date:'2026-12-23',dir:'in',cur:'USD',amount:30,customer:'A',ref:'',note:''});
+ let c=L.compute(s); eq('average',c.rows.map(r=>r.avg),[100,110,110]); eq('profit',[c.rows[0].profit,c.rows[2].profit,c.profit],[null,1000,1000]); eq('cash',[c.cash.USD.qty,c.toman],[150,-15500]);
+ let p=L.customers(s,c.rows); eq('one customer, any case',p.length,1); eq('toman balance',p[0].balance,6500-22000-500); eq('usd balance (200-30)-50',p[0].cur.USD.balance,120);
+ eq('daily',L.daily(c.rows,'2026-12-23','2026-12-23'),[{date:'2026-12-23',count:1,buy:0,sell:6500,profit:1000}]);
+ const e=L.emptyState(); e.trades.push({n:1,date:'2026-12-22',side:'sell',cur:'EUR',amount:10,rate:5,customer:'',ref:'',note:''}); c=L.compute(e); eq('sale with no cost',[c.rows[0].profit,c.missing,c.cash.EUR.qty],[null,1,-10]);
+ e.trades.push({n:2,date:'2026-12-23',side:'buy',cur:'EUR',amount:20,rate:7,customer:'',ref:'',note:''}); eq('buy after negative resets',L.compute(e).cash.EUR.avg,7);
+ e.opening.EUR={qty:10,rate:4}; eq('opening rate used',L.compute(e).rows[0].profit,10);
+ eq('decimals leave no residue',(()=>{const z=L.emptyState();[.1,.2].forEach((a,i)=>z.trades.push({n:i,date:'2026-12-22',side:'buy',cur:'USD',amount:a,rate:1,customer:''}));z.trades.push({n:9,date:'2026-12-22',side:'sell',cur:'USD',amount:.3,rate:1,customer:''});return L.compute(z).cash.USD.qty})(),0);
+ // backup
+ eq('backup round trip',L.compute(L.readBackup(JSON.parse(JSON.stringify(s)))).profit,1000);
+ eq('bad backups refused',[null,{},{v:1,trades:[{date:'x'}],receipts:[]},{v:1,trades:[{date:'2026-01-01',side:'buy',cur:'XXX',amount:1,rate:1}],receipts:[]},{v:1,trades:[{date:'2026-01-01',side:'buy',cur:'USD',amount:-1,rate:1}],receipts:[]}].map(x=>throws(()=>L.readBackup(x))),[true,true,true,true,true]);
+ eq('csv formula guard',L.toCsv([['=1+1',-5,'a"b']]),'\ufeff\'=1+1,-5,"a""b"');
+
+ // the real app in a frame
+ localStorage.clear(); const f=document.getElementById('f'); const go=async h=>{f.src='/?'+Math.random()+h; await new Promise(r=>f.onload=r); await wait(150);};
+ let errs=0; await go('#/'); const w=()=>f.contentWindow,d=()=>f.contentDocument; w().addEventListener('error',()=>errs++);
+ const KEY='sarrafi-ledger:data', data=()=>JSON.parse(localStorage.getItem(KEY)||'null');
+ const type=(n,v)=>{const i=d().querySelector(`dialog [name=${n}]`); i.value=v; i.setSelectionRange&&i.setSelectionRange(v.length,v.length); i.dispatchEvent(new (w().Event)('input',{bubbles:true})); return i.value;};
+ const pick=(n,v)=>{const i=d().querySelector(`dialog [name=${n}][value=${v}]`); i.click();};
+ const save=()=>d().querySelector('dialog .primary').click(); const click=q=>d().querySelector(q).click();
+ eq('empty state shown',!!d().querySelector('[data-act=sample]'),true);
+ click('[data-act=new-trade]'); save(); eq('empty form refused',[data(),d().querySelector('dialog .error').textContent.length>0],[null,true]);
+ eq('typing groups digits',type('amount','1000'),'۱٬۰۰۰'); type('rate','100000'); const evil='<img src=x onerror=alert(1)>'; type('customer',evil); save(); await wait(50);
+ eq('trade saved',[data().trades.length,data().trades[0].amount,data().trades[0].rate,data().trades[0].customer===evil],[1,1000,100000,true]);
+ eq('name is not HTML',d().querySelectorAll('img[src=x]').length,0);
+ click('[data-act=new-trade]'); pick('side','sell'); type('amount','400'); type('rate','۱۰۱۵۰۰'); eq('live profit',d().querySelector('#sum').textContent.includes('۶۰۰٬۰۰۰'),true); type('customer','رضا'); type('ref','۴۴۲۱'); save(); await wait(50);
+ eq('profit on home',d().querySelector('.hero .big').textContent.includes('۶۰۰٬۰۰۰'),true); eq('receipt digits',data().trades[1].ref,'4421');
+ await go('#/receipts'); click('main [data-act=new-receipt]'); type('amount','600000'); type('customer','رضا'); save(); await wait(50); eq('receipt saved',data().receipts.length,1);
+ await go('#/customers'); eq('two customers',d().querySelectorAll('.row').length,2);
+ const inp=d().querySelector('[data-filter=q]'); inp.value='رضا'; inp.dispatchEvent(new (w().Event)('input',{bubbles:true})); eq('search',d().querySelectorAll('.row').length,1);
+ d().querySelector('.row').click(); await wait(80); eq('balance 40,600,000-600,000',d().querySelector('.hero .big').textContent.includes('۴۰٬۰۰۰٬۰۰۰'),true);
+ await go('#/c/%E0%A4%A'); eq('broken link survives',!!d().querySelector('.empty'),true);
+ await go('#/trades'); click('.row'); d().querySelector('dialog [data-act=delete]').click(); await wait(50); eq('deleted',data().trades.length,1); click('#toast button'); eq('undo',data().trades.length,2);
+ await go('#/reports'); eq('month row',d().querySelectorAll('tbody tr').length,1); click('[data-by="-1"]'); eq('earlier month empty',d().querySelectorAll('tbody tr').length,0);
+ await go('#/settings'); const o=d().querySelector('[name=USD-qty]'); o.value='10'; click('#opening .primary'); eq('opening needs rate',[d().querySelector('#opening .error').textContent.length>0,data().opening.USD.qty],[true,0]);
+ localStorage.setItem(KEY,'{broken'); await go('#/'); click('[data-act=new-trade]'); type('amount','1');type('rate','1');save(); eq('unreadable data is kept',localStorage.getItem(KEY),'{broken');
+ localStorage.clear(); for(const h of ['#/','#/trades','#/receipts','#/customers','#/reports','#/settings','#/nope','#/constructor']){await go(h); if(!d().querySelector('h1'))eq('page '+h,0,1);} 
+ await go('#/'); click('[data-act=sample]'); eq('sample',data().trades.length,11);
+ eq('page errors',errs,0);
+ const reg=await navigator.serviceWorker.ready; eq('service worker',!!reg.active,true); const ks=await caches.keys(); eq('all files cached',(await (await caches.open(ks[0])).keys()).length,9);
+ }catch(x){bad++;out.push('EXCEPTION '+x.stack);} 
+ await fetch('/__result',{method:'POST',body:`${bad?bad+' FAILED':'ALL PASSED'} (${out.length})\n`+out.join('\n')}); })();
+</script>

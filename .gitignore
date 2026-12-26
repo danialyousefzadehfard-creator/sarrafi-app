@@ -1,0 +1,5 @@
+# Exports and backups hold real customer data
+sarrafi-*.json
+sarrafi-*.csv
+*.xlsx
+.claude/settings.local.json

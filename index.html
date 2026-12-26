@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; manifest-src 'self'; worker-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<title>دفتر صرافی</title>
+<meta name="description" content="دفتر خرید و فروش ارز: سود، موجودی و حساب مشتری‌ها. آفلاین، روی دستگاه خودتان.">
+<meta name="theme-color" content="#0f1f1b">
+<meta name="referrer" content="no-referrer">
+<meta property="og:title" content="دفتر صرافی">
+<meta property="og:description" content="دفتر خرید و فروش ارز: سود، موجودی و حساب مشتری‌ها.">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="preload" href="fonts/Vazirmatn.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div class="shell">
+  <nav class="nav" aria-label="بخش‌ها">
+    <div class="brand"><img src="icons/icon-192.png" alt="" width="36" height="36"><span>دفتر صرافی</span></div>
+    <a href="#/" data-tab="home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11.5 12 5l8 6.5V19a1 1 0 0 1-1 1h-4v-5H9v5H5a1 1 0 0 1-1-1z"/></svg><span>خانه</span></a>
+    <a href="#/trades" data-tab="trades"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h14m-4-4 4 4-4 4M20 16H6m4-4-4 4 4 4"/></svg><span>معاملات</span></a>
+    <button class="add" type="button" data-act="new-trade"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>معامله تازه</span></button>
+    <a href="#/receipts" data-tab="receipts"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6"/></svg><span>فیش‌ها</span></a>
+    <a href="#/customers" data-tab="customers"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21c0-4 3-6.500 7-6.500s7 2.500 7 6.500M16 3.500a4 4 0 0 1 0 7M18 15c2.500.8 4 3 4 6"/></svg><span>مشتری‌ها</span></a>
+    <a href="#/reports" data-tab="reports" class="wide-only"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20v-7M12 20V5M19 20v-10"/></svg><span>گزارش ماه</span></a>
+    <a href="#/settings" data-tab="settings" class="wide-only"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg><span>تنظیمات و پشتیبان</span></a>
+  </nav>
+  <main id="view" tabindex="-1"><noscript>برای کار با این برنامه جاوااسکریپت لازم است.</noscript></main>
+</div>
+<dialog id="dialog" aria-labelledby="dialog-title"></dialog>
+<div id="toast" role="status" aria-live="polite"></div>
+<datalist id="names"></datalist>
+<script src="core.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
