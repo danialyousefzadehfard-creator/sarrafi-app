@@ -1,16 +1,26 @@
 (function () {
   'use strict';
   const L = window.Ledger;
-  const KEY = 'sarrafi-ledger:data', THEME = 'sarrafi-ledger:theme', BACKUP = 'sarrafi-ledger:last-backup';
+  const P = 'sarrafi-ledger:', KEY = P + 'data', THEME = P + 'theme', BACKUP = P + 'last-backup', LANG = P + 'lang';
   const $ = s => document.querySelector(s);
   const view = $('#view'), dialog = $('#dialog'), toastBox = $('#toast');
-  const CUR = Object.fromEntries(L.CURRENCIES.map(c => [c.id, c]));
-  CUR.IRT = { id: 'IRT', name: 'تومان', sign: 'ت' };
+  const CUR = Object.fromEntries([{ id: 'IRT', name: 'تومان', sign: 'ت' }].concat(L.CURRENCIES).map(c => [c.id, c]));
+  const LISTS = { trade: 'trades', receipt: 'receipts', move: 'moves' };
 
-  let state = L.emptyState(), broken = false;
-  let filters = { q: '', side: '', cur: '' }, month = null, installEvent = null, limit = 100;
+  let state = L.emptyState(), broken = false, lang = 'fa';
+  let filters, month = null, installEvent = null, limit = 100, repeat = '';
+  const resetFilters = () => { filters = { q: '', side: '', cur: '' }; limit = 100; };
+  resetFilters();
 
   /* ---------- storage ---------- */
+
+  function pref(key, value) {
+    try {
+      if (value === undefined) return localStorage.getItem(key);
+      localStorage.setItem(key, value);
+    } catch (e) { /* storage closed: the setting lasts for this visit only */ }
+    return null;
+  }
 
   function load() {
     broken = false;
@@ -22,29 +32,49 @@
   }
 
   function commit(next) {
-    if (broken) { toast('داده‌های ذخیره‌شده خوانده نشد؛ اول از تنظیمات پشتیبان را برگردانید.'); return false; }
-    try { localStorage.setItem(KEY, JSON.stringify(next)); } catch (e) { toast('ذخیره نشد. حافظه مرورگر پر یا بسته است.'); return false; }
+    if (broken) { toast(T('داده‌های ذخیره‌شده خوانده نشد؛ اول از تنظیمات پشتیبان را برگردانید.')); return false; }
+    try { localStorage.setItem(KEY, JSON.stringify(next)); } catch (e) { toast(T('ذخیره نشد. حافظه مرورگر پر یا بسته است.')); return false; }
     state = next;
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
     return true;
   }
   const copy = () => JSON.parse(JSON.stringify(state));
 
-  /* ---------- formatting ---------- */
+  /* ---------- language and formatting ---------- */
+
+  // Persian text is the key; i18n.js holds the Turkish. {0}, {1} are filled in.
+  const T = (s, ...a) => ((lang === 'tr' && window.TR[s]) || s).replace(/\{(\d)\}/g, (_, i) => a[i]);
+  const cur = id => T(CUR[id].name);
+  const cal = () => L.CALENDARS[lang];
+
+  let nf, plain;
+  function setLang(l) {
+    lang = l === 'tr' ? 'tr' : 'fa';
+    const locale = lang === 'tr' ? 'tr-TR' : 'fa-IR';
+    nf = new Intl.NumberFormat(locale, { maximumFractionDigits: 2 });
+    plain = new Intl.NumberFormat(locale, { useGrouping: false });
+    document.documentElement.lang = lang;
+    document.documentElement.dir = lang === 'tr' ? 'ltr' : 'rtl';
+    document.title = T('دفتر صرافی');
+    document.querySelectorAll('.nav span').forEach(el => { el.dataset.fa = el.dataset.fa || el.textContent; el.textContent = T(el.dataset.fa); });
+    month = null;
+  }
 
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const nf = new Intl.NumberFormat('fa-IR', { maximumFractionDigits: 2 });
-  const plain = new Intl.NumberFormat('fa-IR', { useGrouping: false });
   const fmt = x => nf.format(Math.abs(x) < 0.005 ? 0 : x);
   const num = (x, cls) => `<span class="num ${cls || ''}">${fmt(x)}</span>`;
   const tone = x => (x > 0 ? 'good' : x < 0 ? 'bad' : '');
   const signed = x => num(x, tone(x));
-  const jDate = iso => { const j = L.toJalali(iso); return `${plain.format(j.d)} ${L.MONTHS[j.m - 1]} ${plain.format(j.y)}`; };
-  const dayName = iso => (iso === L.today() ? 'امروز' : iso === L.addDays(L.today(), -1) ? 'دیروز' : jDate(iso));
-  const faDigits = s => String(s).replace(/\d/g, d => plain.format(+d));
+  const money = (x, id) => `${num(x)} ${cur(id || 'IRT')}`;
+  const date = iso => { const p = cal().parts(iso); return `${plain.format(p.d)} ${cal().months[p.m - 1]} ${plain.format(p.y)}`; };
+  const dayName = iso => { const t = L.today(); return iso === t ? T('امروز') : iso === L.addDays(t, -1) ? T('دیروز') : iso === L.addDays(t, 1) ? T('فردا') : date(iso); };
+  const digits = s => String(s).replace(/\d/g, d => plain.format(+d));
+  const status = b => (b > 0 ? T('بدهکار به من') : b < 0 ? T('طلبکار از من') : T('تسویه شده'));
   const icon = d => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
-  const ICON = { plus: 'M12 5v14M5 12h14', close: 'M6 6l12 12M18 6 6 18', share: 'M12 15V4m-4 4 4-4 4 4M5 13v6h14v-6', print: 'M7 9V4h10v5M7 17H4v-8h16v8h-3M7 14h10v6H7z', chart: 'M5 20v-7M12 20V5M19 20v-10', gear: 'M4 7h16M4 17h16M9 4v6M15 14v6' };
-  const status = b => (b > 0 ? 'بدهکار به من' : b < 0 ? 'طلبکار از من' : 'تسویه');
+  const ICON = {
+    plus: 'M12 5v14M5 12h14', close: 'M6 6l12 12M18 6 6 18', share: 'M12 15V4m-4 4 4-4 4 4M5 13v6h14v-6', print: 'M7 9V4h10v5M7 17H4v-8h16v8h-3M7 14h10v6H7z',
+    edit: 'M4 20h4L19 9l-4-4L4 16zM13 7l4 4', phone: 'M6 3h4l1.500 5-2.500 1.500a12 12 0 0 0 5.500 5.500L16 12.500l5 1.500v4a2 2 0 0 1-2 2A16 16 0 0 1 4 5a2 2 0 0 1 2-2z', chat: 'M4 20l1.500-4A8 8 0 1 1 8.500 19z', check: 'M5 12.500 10 17l9-10'
+  };
 
   function toast(text, label, fn) {
     const box = document.createElement('div');
@@ -57,263 +87,377 @@
     }
     toastBox.replaceChildren(box);
     clearTimeout(toast.timer);
-    if (label !== 'به‌روز کن') toast.timer = setTimeout(() => toastBox.replaceChildren(), label ? 8000 : 4000);
+    if (label !== T('به‌روز کن')) toast.timer = setTimeout(() => toastBox.replaceChildren(), label ? 8000 : 4000);
   }
 
   /* ---------- shared pieces ---------- */
 
+  const btn = (act, label, o) => `<button type="button" class="btn ${(o && o.cls) || ''}" data-act="${act}" ${(o && o.attrs) || ''}>${o && o.icon ? icon(ICON[o.icon]) : ''}${label}</button>`;
+  const head = (title, tools) => `<div class="head"><h1>${title}</h1><div class="tools">${tools || ''}</div></div>`;
+  const row = (kind, x, tag, label, title, sub, side, under) => `<li><button type="button" class="row" data-act="edit" data-kind="${kind}" data-n="${x.n}">
+    <span class="tag ${tag}">${label}</span><span class="main"><b>${title}</b><span>${sub}</span></span><span class="side"><b>${side}</b>${under}</span></button></li>`;
+
   function tradeRow(t) {
-    const p = t.side === 'buy' ? '' : t.profit === null ? '<span class="bad no-print">نرخ اولیه؟</span>' : `<span class="no-print ${tone(t.profit)}">سود ${num(t.profit)}</span>`;
-    return `<li><button type="button" class="row" data-act="edit-trade" data-n="${t.n}">
-      <span class="tag ${t.side}">${t.side === 'buy' ? 'خرید' : 'فروش'}</span>
-      <span class="main"><b>${num(t.amount)} ${CUR[t.cur].name}</b><span>نرخ ${num(t.rate)} · ${esc(t.customer || 'بدون نام')}</span></span>
-      <span class="side"><b>${num(t.total)}</b>${p || '<span>تومان</span>'}</span></button></li>`;
+    const p = t.side === 'buy' ? `<span>${T('تومان')}</span>` : t.profit === null ? `<span class="bad no-print">${T('نرخ اولیه؟')}</span>` : `<span class="no-print ${tone(t.profit)}">${T('سود')} ${num(t.profit)}</span>`;
+    return row('trade', t, t.side, t.side === 'buy' ? T('خرید') : T('فروش'), money(t.amount, t.cur), `${T('نرخ')} ${num(t.rate)} · ${esc(t.customer || T('بدون نام'))}`, num(t.total), p);
   }
-
   function receiptRow(r) {
-    return `<li><button type="button" class="row" data-act="edit-receipt" data-n="${r.n}">
-      <span class="tag ${r.dir}">${r.dir === 'in' ? 'دریافت' : 'پرداخت'}</span>
-      <span class="main"><b>${esc(r.customer)}</b><span>${r.ref ? 'رسید ' + faDigits(esc(r.ref)) : 'بدون شماره رسید'}${r.note ? ' · ' + esc(r.note) : ''}</span></span>
-      <span class="side"><b>${num(r.amount)}</b><span>${CUR[r.cur].name}</span></span></button></li>`;
+    const sub = [r.ref ? T('رسید {0}', digits(esc(r.ref))) : T('بدون شماره رسید')].concat(r.note ? esc(r.note) : []).join(' · ');
+    return row('receipt', r, r.dir, r.dir === 'in' ? T('دریافت') : T('پرداخت'), esc(r.customer), sub, num(r.amount), `<span>${cur(r.cur)}</span>`);
   }
+  const MOVES = { in: 'واریز', out: 'برداشت', expense: 'هزینه' };
+  const moveRow = m => row('move', m, m.dir, T(MOVES[m.dir]), esc(m.note || T(MOVES[m.dir])), dayName(m.date), num(m.amount), `<span>${cur(m.cur)}</span>`);
 
-  function byDay(items, row) {
+  function byDay(items, make) {
     let html = '', day = '';
     items.slice(0, limit).forEach(x => {
       if (x.date !== day) { html += (day ? '</ul>' : '') + `<div class="day">${dayName(x.date)}</div><ul class="list">`; day = x.date; }
-      html += row(x);
+      html += make(x);
     });
     html += day ? '</ul>' : '';
-    if (items.length > limit) html += `<p class="empty"><button type="button" class="btn" data-act="more">نمایش بیشتر</button></p>`;
+    if (items.length > limit) html += `<p class="empty">${btn('more', T('نمایش بیشتر'))}</p>`;
     return html;
   }
-
   const newest = rows => rows.slice().sort((a, b) => L.inOrder(b, a));
-  const empty = (title, text, buttons) => `<div class="card empty"><h2>${title}</h2><p>${text}</p><div class="actions">${buttons}</div></div>`;
-  const head = (title, tools) => `<div class="head"><h1>${title}</h1><div class="tools">${tools || ''}</div></div>`;
-
-  /* ---------- pages ---------- */
-
-  const pages = {
-    home() {
-      const c = L.compute(state), now = L.today(), j = L.toJalali(now);
-      const phoneTools = `<a class="btn icon phone-only" href="#/reports" aria-label="گزارش ماه">${icon(ICON.chart)}</a><a class="btn icon phone-only" href="#/settings" aria-label="تنظیمات و پشتیبان">${icon(ICON.gear)}</a>`;
-      let html = head('دفتر صرافی', phoneTools);
-      if (broken) html += `<p class="notice">داده‌های ذخیره‌شده روی این دستگاه خوانده نشد و دست‌نخورده مانده است. از بخش تنظیمات، فایل پشتیبان را برگردانید.</p><br>`;
-      if (!state.trades.length && !state.receipts.length) {
-        html += empty('اولین معامله را ثبت کنید', 'سود، موجودی هر ارز و حساب مشتری‌ها خودکار حساب می‌شود. همه‌چیز فقط روی همین دستگاه می‌ماند. اگر از قبل ارز دارید، اول موجودی و نرخ خرید آن را در تنظیمات بنویسید.',
-          `<button type="button" class="btn primary" data-act="new-trade">ثبت معامله</button><button type="button" class="btn" data-act="sample">دیدن نمونه</button>`) + '<br>';
-      }
-      const sumFrom = from => L.daily(c.rows, from, now).reduce((a, d) => a + d.profit, 0);
-      const people = L.customers(state, c.rows);
-      const owed = people.reduce((a, p) => a + Math.max(p.balance, 0), 0), owe = people.reduce((a, p) => a + Math.max(-p.balance, 0), 0);
-      html += `<div class="stack"><section class="hero">
-        <div><div class="label">سود امروز، ${jDate(now)}</div><div class="big">${num(sumFrom(now))} <small>تومان</small></div></div>
-        <dl><div><dt>سود این ماه</dt><dd>${num(sumFrom(L.fromJalali(j.y, j.m, 1)))}</dd></div>
-        <div><dt>سود کل</dt><dd>${num(c.profit)}</dd></div>
-        <div><dt>طلب من از مشتری‌ها</dt><dd>${num(owed)}</dd></div>
-        <div><dt>بدهی من به مشتری‌ها</dt><dd>${num(owe)}</dd></div></dl></section>`;
-      if (c.missing) html += `<p class="notice">${fmt(c.missing)} فروش بدون نرخ خرید است و سودش حساب نشده. نرخ خرید اولیه را در تنظیمات بنویسید.</p>`;
-      html += `<section class="boxes" aria-label="صندوق">` + L.CURRENCIES.map(x => {
-        const b = c.cash[x.id];
-        return `<div class="card box"><div class="top"><span class="sign">${x.sign}</span>${x.name}</div><div class="qty num ${b.qty < 0 ? 'bad' : ''}">${fmt(b.qty)}</div><div class="small muted">میانگین خرید ${b.avg ? num(b.avg) : '—'}</div></div>`;
-      }).join('') + `</section>
-        <div class="card box"><div class="top"><span class="sign">ت</span>صندوق تومان</div><div class="qty num ${c.toman < 0 ? 'bad' : ''}">${fmt(c.toman)}</div></div>`;
-      const recent = newest(c.rows).slice(0, 5);
-      html += `<div class="stack two">${chart(c.rows, now)}
-        <section class="card"><header><h2>آخرین معاملات</h2><a href="#/trades">همه</a></header>${recent.length ? `<ul class="list">${recent.map(tradeRow).join('')}</ul>` : '<p class="muted">هنوز معامله‌ای نیست.</p>'}</section></div></div>`;
-      return html;
-    },
-
-    trades() {
-      const rows = newest(L.compute(state).rows).filter(t => (!filters.side || t.side === filters.side) && (!filters.cur || t.cur === filters.cur) && matches(t));
-      return head('معاملات', `<button type="button" class="btn primary" data-act="new-trade">${icon(ICON.plus)}معامله تازه</button>`) +
-        filterBar([['', 'خرید و فروش'], ['buy', 'خرید'], ['sell', 'فروش']], false) +
-        `<div id="results">${results(rows, tradeRow, 'معامله‌ای پیدا نشد.')}</div>`;
-    },
-
-    receipts() {
-      const rows = newest(state.receipts).filter(r => (!filters.side || r.dir === filters.side) && (!filters.cur || r.cur === filters.cur) && matches(r));
-      return head('فیش‌ها', `<button type="button" class="btn primary" data-act="new-receipt">${icon(ICON.plus)}فیش تازه</button>`) +
-        filterBar([['', 'دریافت و پرداخت'], ['in', 'دریافت'], ['out', 'پرداخت']], true) +
-        `<div id="results">${results(rows, receiptRow, 'فیشی پیدا نشد.')}</div>`;
-    },
-
-    customers() {
-      const q = L.nameKey(filters.q);
-      const list = L.customers(state, L.compute(state).rows).filter(c => c.key.includes(q)).sort((a, b) => Math.abs(b.balance) - Math.abs(a.balance) || (a.last < b.last ? 1 : -1));
-      return head('مشتری‌ها') + `<div class="filters"><input type="search" data-filter="q" value="${esc(filters.q)}" placeholder="جستجوی نام" aria-label="جستجوی نام"></div><div id="results">` +
-        (list.length ? `<div class="card"><ul class="list">${list.map(c => `<li><a class="row" href="#/c/${encodeURIComponent(c.key)}"><span class="avatar">${esc(Array.from(c.name)[0])}</span><span class="main"><b>${esc(c.name)}</b><span>${dayName(c.last)}</span></span><span class="side"><b class="${tone(c.balance)}">${num(Math.abs(c.balance))}</b><span>${status(c.balance)}</span></span></a></li>`).join('')}</ul></div>`
-          : '<div class="card empty"><p>با ثبت معامله یا فیش، نام مشتری خودش اینجا می‌آید.</p></div>') + '</div>';
-    },
-
-    customer(key) {
-      const rows = L.compute(state).rows, c = L.customers(state, rows).find(x => x.key === key);
-      if (!c) return head('مشتری') + '<div class="card empty"><p>این مشتری معامله یا فیشی ندارد.</p><a class="btn" href="#/customers">مشتری‌ها</a></div>';
-      const t = newest(rows.filter(x => L.nameKey(x.customer) === key)), r = newest(state.receipts.filter(x => L.nameKey(x.customer) === key));
-      const used = L.CURRENCIES.filter(x => { const y = c.cur[x.id]; return y.bought || y.sold || y.received || y.paid; });
-      return head(esc(c.name), `<button type="button" class="btn" data-act="share" data-key="${esc(key)}">${icon(ICON.share)}ارسال صورت‌حساب</button><button type="button" class="btn" data-act="print">${icon(ICON.print)}چاپ</button><button type="button" class="btn primary" data-act="new-receipt" data-name="${esc(c.name)}">${icon(ICON.plus)}فیش</button>`) +
-        `<div class="stack"><section class="hero"><div><div class="label">مانده تومان، ${status(c.balance)}</div><div class="big">${num(Math.abs(c.balance))} <small>تومان</small></div></div>
-        <dl><div><dt>ازش خریدم</dt><dd>${num(c.bought)}</dd></div><div><dt>بهش فروختم</dt><dd>${num(c.sold)}</dd></div><div><dt>دریافت کردم</dt><dd>${num(c.received)}</dd></div><div><dt>پرداخت کردم</dt><dd>${num(c.paid)}</dd></div></dl></section>
-        <p class="no-print">سود من از این مشتری: <b>${signed(c.profit)}</b> تومان</p>` +
-        (used.length ? `<section class="card"><header><h2>مانده ارزی</h2></header><div class="scroll"><table><thead><tr><th>ارز</th><th>خرید</th><th>فروش</th><th>دریافت</th><th>پرداخت</th><th>مانده</th></tr></thead><tbody>${used.map(x => { const y = c.cur[x.id]; return `<tr><td>${x.name}</td><td>${num(y.bought)}</td><td>${num(y.sold)}</td><td>${num(y.received)}</td><td>${num(y.paid)}</td><td><b>${num(Math.abs(y.balance), tone(y.balance))}</b> ${status(y.balance)}</td></tr>`; }).join('')}</tbody></table></div></section>` : '') +
-        (t.length ? `<section class="card"><header><h2>معاملات</h2></header>${byDay(t, tradeRow)}</section>` : '') +
-        (r.length ? `<section class="card"><header><h2>فیش‌ها</h2></header>${byDay(r, receiptRow)}</section>` : '') + '</div>';
-    },
-
-    reports() {
-      const j = L.toJalali(L.today());
-      if (!month) month = { y: j.y, m: j.m };
-      const { y, m } = month, from = L.fromJalali(y, m, 1), to = L.fromJalali(y, m, L.monthLength(y, m));
-      const days = L.daily(L.compute(state).rows, from, to);
-      const s = days.reduce((a, d) => ({ count: a.count + d.count, buy: a.buy + d.buy, sell: a.sell + d.sell, profit: a.profit + d.profit }), { count: 0, buy: 0, sell: 0, profit: 0 });
-      return head('گزارش ماه', `<button type="button" class="btn" data-act="month" data-by="-1">ماه قبل</button><button type="button" class="btn" data-act="month" data-by="1">ماه بعد</button><button type="button" class="btn" data-act="print">${icon(ICON.print)}چاپ</button>`) +
-        `<div class="stack"><section class="hero"><div><div class="label">سود ${L.MONTHS[m - 1]} ${plain.format(y)}</div><div class="big">${num(s.profit)} <small>تومان</small></div></div>
-        <dl><div><dt>تعداد معامله</dt><dd>${num(s.count)}</dd></div><div><dt>خرید</dt><dd>${num(s.buy)}</dd></div><div><dt>فروش</dt><dd>${num(s.sell)}</dd></div></dl></section>` +
-        (days.length ? `<section class="card"><div class="scroll"><table><thead><tr><th>روز</th><th>معامله</th><th>خرید (تومان)</th><th>فروش (تومان)</th><th>سود (تومان)</th></tr></thead><tbody>${days.map(d => `<tr><td>${jDate(d.date)}</td><td>${num(d.count)}</td><td>${num(d.buy)}</td><td>${num(d.sell)}</td><td>${signed(d.profit)}</td></tr>`).join('')}</tbody><tfoot><tr><td>جمع ماه</td><td>${num(s.count)}</td><td>${num(s.buy)}</td><td>${num(s.sell)}</td><td>${signed(s.profit)}</td></tr></tfoot></table></div></section>`
-          : '<div class="card empty"><p>در این ماه معامله‌ای نیست.</p></div>') + '</div>';
-    },
-
-    settings() {
-      let last = null, theme = 'auto';
-      try { last = localStorage.getItem(BACKUP); theme = localStorage.getItem(THEME) || 'auto'; } catch (e) { /* storage closed */ }
-      const o = state.opening, val = x => (x ? fmt(x) : '');
-      return head('تنظیمات و پشتیبان') + `<div class="stack">
-        <section class="card"><header><h2>پشتیبان</h2></header><div class="stack">
-          <p>داده‌ها فقط در این مرورگر است و جایی فرستاده نمی‌شود. اگر حافظه مرورگر پاک شود یا دستگاه گم شود، فقط با فایل پشتیبان برمی‌گردد.</p>
-          <p class="muted small">آخرین پشتیبان: ${last && L.isIso(last) ? jDate(last) : 'هنوز گرفته نشده'}</p>
-          <div class="actions tools"><button type="button" class="btn primary" data-act="backup">گرفتن پشتیبان</button><button type="button" class="btn" data-act="restore">برگرداندن پشتیبان</button></div>
-          <div class="actions tools"><button type="button" class="btn" data-act="csv" data-kind="trades">اکسل معاملات (CSV)</button><button type="button" class="btn" data-act="csv" data-kind="receipts">اکسل فیش‌ها (CSV)</button></div>
-          <input type="file" id="file" accept=".json,application/json" hidden></div></section>
-        <section class="card"><header><h2>موجودی اول</h2></header><form id="opening" class="stack" novalidate>
-          <p class="muted">موجودی و نرخ خرید قبل از اولین معامله.</p>
-          ${L.CURRENCIES.map(x => `<div class="pair"><label class="field"><span>موجودی ${x.name}</span><input class="n" inputmode="decimal" name="${x.id}-qty" value="${val(o[x.id].qty)}"></label><label class="field"><span>نرخ خرید ${x.name} (تومان)</span><input class="n" inputmode="decimal" name="${x.id}-rate" value="${val(o[x.id].rate)}"></label></div>`).join('')}
-          <label class="field"><span>موجودی تومان</span><input class="n" inputmode="decimal" name="IRT" value="${val(o.IRT)}"></label>
-          <p class="error" role="alert"></p><div><button class="btn primary">ذخیره موجودی</button></div></form></section>
-        <section class="card"><header><h2>ظاهر و نصب</h2></header><div class="stack">
-          <div class="seg">${[['auto', 'خودکار'], ['light', 'روشن'], ['dark', 'تیره']].map(([v, n]) => `<label><input type="radio" name="theme" value="${v}" ${theme === v ? 'checked' : ''}><span>${n}</span></label>`).join('')}</div>
-          ${installEvent ? '<div><button type="button" class="btn" data-act="install">نصب روی این دستگاه</button></div>' : '<p class="muted small">برای نصب: در کروم از منوی مرورگر «نصب برنامه»، و در آیفون از دکمه اشتراک‌گذاری سافاری «Add to Home Screen» را بزنید.</p>'}</div></section>
-        <section class="card"><header><h2>پاک کردن</h2></header><button type="button" class="btn danger" data-act="wipe">پاک کردن همه داده‌ها</button></section></div>`;
-    }
-  };
+  const results = (rows, make, none) => `<div id="results"><div class="card">${rows.length ? byDay(rows, make) : `<div class="empty"><p>${none}</p></div>`}</div></div>`;
 
   function matches(x) {
     const q = L.nameKey(L.toLatinDigits(filters.q));
     return !q || L.nameKey(x.customer).includes(q) || (x.ref || '').includes(q) || L.nameKey(x.note).includes(q);
   }
-
+  const options = (list, v) => list.map(([k, n]) => `<option value="${k}" ${k === v ? 'selected' : ''}>${n}</option>`).join('');
   function filterBar(sides, toman) {
-    const opt = (list, v) => list.map(([k, n]) => `<option value="${k}" ${k === v ? 'selected' : ''}>${n}</option>`).join('');
-    const curs = [['', 'همه ارزها']].concat(L.CURRENCIES.map(c => [c.id, c.name]), toman ? [['IRT', 'تومان']] : []);
-    return `<div class="filters"><input type="search" data-filter="q" value="${esc(filters.q)}" placeholder="نام مشتری یا رسید" aria-label="جستجو"><select data-filter="side" aria-label="نوع">${opt(sides, filters.side)}</select><select data-filter="cur" aria-label="ارز">${opt(curs, filters.cur)}</select></div>`;
+    const curs = [['', T('همه ارزها')]].concat((toman ? L.ALL_IDS : L.CUR_IDS).map(id => [id, cur(id)]));
+    return `<div class="filters"><input type="search" data-filter="q" value="${esc(filters.q)}" placeholder="${T('نام مشتری یا رسید')}" aria-label="${T('جستجو')}"><select data-filter="side" aria-label="${T('نوع')}">${options(sides, filters.side)}</select><select data-filter="cur" aria-label="${T('ارز')}">${options(curs, filters.cur)}</select></div>`;
   }
-  const results = (rows, row, none) => `<div class="card">${rows.length ? byDay(rows, row) : `<div class="empty"><p>${none}</p></div>`}</div>`;
 
-  /* One bar a day for 14 days. Oldest day first in reading order (right to left). */
-  function chart(rows, now) {
-    const from = L.addDays(now, -13), map = new Map(L.daily(rows, from, now).map(d => [d.date, d]));
-    const days = Array.from({ length: 14 }, (_, i) => map.get(L.addDays(from, i)) || { date: L.addDays(from, i), profit: 0, count: 0 });
-    const max = Math.max(0, ...days.map(d => d.profit)), min = Math.min(0, ...days.map(d => d.profit)), span = max - min || 1;
-    const zero = max || min ? max / span * 100 : 100;
-    return `<section class="card"><header><h2>سود ۱۴ روز</h2><span class="small" id="readout" aria-live="polite">${readout(days[13])}</span></header>
-      <div class="bars">${days.map((d, i) => `<button type="button" data-act="bar" data-text="${esc(readout(d))}" aria-label="${esc(readout(d).replace(/<[^>]*>/g, ''))}" aria-pressed="${i === 13}"><span class="axis" data-top="${zero}"></span>${d.profit ? `<i class="${d.profit < 0 ? 'neg' : ''}" data-top="${d.profit > 0 ? zero - d.profit / span * 100 : zero}" data-height="${Math.max(Math.abs(d.profit) / span * 100, 1)}"></i>` : ''}</button>`).join('')}</div>
-      <div class="ends"><span>${jDate(from)}</span><span>امروز</span></div></section>`;
+  function data() {
+    const c = L.compute(state), people = L.customers(state, c.rows);
+    return { c, people, hand: L.inHand(c, people) };
   }
-  const readout = d => `${dayName(d.date)}: <b class="num">${fmt(d.profit)}</b>`;
+
+  function boxCard(id, d) {
+    const b = d.c.cash[id], hand = d.hand[id], worth = b.qty * (id === 'IRT' ? 1 : state.rates[id] || b.avg);
+    return `<a class="card box ${id === 'IRT' ? 'toman' : ''}" href="#/box/${id}"><span class="top"><span class="sign">${CUR[id].sign}</span>${cur(id)}</span><span class="qty num ${b.qty < 0 ? 'bad' : ''}">${fmt(b.qty)}</span>
+      <span class="small muted">${hand !== b.qty ? `${T('در دست')} ${num(hand)}` : id === 'IRT' ? T('همه در دست') : b.avg ? `${T('میانگین خرید')} ${num(b.avg)}` : T('هنوز خریدی نیست')}</span>${id !== 'IRT' && worth ? `<span class="small muted">≈ ${money(worth)}</span>` : ''}</a>`;
+  }
+
+  /* ---------- pages ---------- */
+
+  const pages = {
+    home() {
+      const d = data(), { c, people } = d, now = L.today(), p = cal().parts(now);
+      let html = head(T('دفتر صرافی'));
+      if (broken) html += `<p class="notice">${T('داده‌های ذخیره‌شده روی این دستگاه خوانده نشد و دست‌نخورده مانده است. از بخش تنظیمات، فایل پشتیبان را برگردانید.')}</p><br>`;
+      if (!state.trades.length && !state.receipts.length && !state.moves.length) {
+        html += `<div class="card empty"><h2>${T('اولین معامله را ثبت کنید')}</h2><p>${T('سود، صندوق هر ارز و حساب مشتری‌ها خودکار حساب می‌شود. اگر از قبل ارز دارید، اول موجودی و نرخ خرید آن را در تنظیمات بنویسید.')}</p><div class="actions">${btn('new', T('ثبت معامله'), { cls: 'primary' })}${btn('sample', T('دیدن نمونه'))}</div></div><br>`;
+      }
+      const net = from => L.daily(c, from, now).reduce((a, x) => a + x.net, 0);
+      const sum = f => people.reduce((a, x) => a + Math.max(f * x.cur.IRT.balance, 0), 0);
+      html += `<div class="stack"><section class="hero"><div><div class="label">${T('سود خالص امروز')} · ${date(now)}</div><div class="big">${num(net(now))} <small>${T('تومان')}</small></div></div>
+        <dl><div><dt>${T('سود خالص این ماه')}</dt><dd>${num(net(cal().from(p.y, p.m, 1)))}</dd></div><div><dt>${T('کل سرمایه')}</dt><dd>${num(L.capital(state, c))}</dd></div>
+        <div><dt>${T('طلب من از مشتری‌ها')}</dt><dd>${num(sum(1))}</dd></div><div><dt>${T('بدهی من به مشتری‌ها')}</dt><dd>${num(sum(-1))}</dd></div></dl></section>`;
+      if (c.missing) html += `<p class="notice">${T('{0} مورد بدون نرخ خرید است و سودش حساب نشده. نرخ خرید اولیه را در تنظیمات بنویسید.', fmt(c.missing))}</p>`;
+      const last = pref(BACKUP);
+      if (state.seq >= 10 && !(L.isIso(last) && last >= L.addDays(now, -7))) html += `<div class="notice line"><span>${T('یک هفته است پشتیبان نگرفته‌اید.')}</span>${btn('backup', T('گرفتن پشتیبان'))}</div>`;
+      const due = people.filter(x => x.due && x.due <= now).sort((a, b) => (a.due < b.due ? -1 : 1));
+      if (due.length) html += `<section class="card"><header><h2>${T('پیگیری‌های امروز')}</h2></header><ul class="list">${due.map(personRow).join('')}</ul></section>`;
+      html += `<section class="boxes" aria-label="${T('صندوق‌ها')}">${L.ALL_IDS.map(id => boxCard(id, d)).join('')}</section>`;
+      const recent = newest(c.rows).slice(0, 5);
+      html += `<div class="stack two">${chart(c, now)}<section class="card"><header><h2>${T('آخرین معاملات')}</h2><a href="#/trades">${T('همه')}</a></header>${recent.length ? `<ul class="list">${recent.map(tradeRow).join('')}</ul>` : `<p class="muted">${T('هنوز معامله‌ای نیست.')}</p>`}</section></div></div>`;
+      return html;
+    },
+
+    trades() {
+      const rows = newest(L.compute(state).rows).filter(t => (!filters.side || t.side === filters.side) && (!filters.cur || t.cur === filters.cur) && matches(t));
+      return head(T('معاملات'), btn('new', T('معامله تازه'), { cls: 'primary', icon: 'plus' })) + filterBar([['', T('خرید و فروش')], ['buy', T('خرید')], ['sell', T('فروش')]], false) + results(rows, tradeRow, T('معامله‌ای پیدا نشد.'));
+    },
+
+    receipts() {
+      const rows = newest(state.receipts).filter(r => (!filters.side || r.dir === filters.side) && (!filters.cur || r.cur === filters.cur) && matches(r));
+      return head(T('فیش‌ها'), btn('new', T('فیش تازه'), { cls: 'primary', icon: 'plus', attrs: 'data-kind="receipt"' })) + filterBar([['', T('دریافت و پرداخت')], ['in', T('دریافت')], ['out', T('پرداخت')]], true) + results(rows, receiptRow, T('فیشی پیدا نشد.'));
+    },
+
+    boxes() {
+      const d = data();
+      return head(T('صندوق‌ها'), btn('rates', T('نرخ امروز')) + btn('new', T('واریز، برداشت، هزینه'), { cls: 'primary', icon: 'plus', attrs: 'data-kind="move"' })) +
+        `<div class="stack"><section class="hero"><div><div class="label">${T('کل سرمایه')}</div><div class="big">${num(L.capital(state, d.c))} <small>${T('تومان')}</small></div></div>
+        <dl><div><dt>${T('سود معاملات')}</dt><dd>${num(d.c.profit)}</dd></div><div><dt>${T('هزینه‌ها')}</dt><dd>${num(d.c.expense)}</dd></div><div><dt>${T('سود خالص کل')}</dt><dd>${num(d.c.net)}</dd></div></dl></section>
+        <section class="boxes">${L.ALL_IDS.map(id => boxCard(id, d)).join('')}</section>
+        <p class="muted small">${T('عدد بزرگ، موجودی حسابی است. «در دست» یعنی چیزی که واقعاً در صندوق هست، بعد از کم کردن طلب شما از مشتری‌ها و اضافه کردن بدهی‌تان به آن‌ها.')}</p></div>`;
+    },
+
+    box(id) {
+      if (!Object.prototype.hasOwnProperty.call(CUR, id)) return pages.boxes();
+      const d = data(), b = d.c.cash[id], log = d.c.log[id].slice().reverse();
+      const what = e => (e.kind === 'move' ? [e.item.dir, T(MOVES[e.item.dir]), esc(e.item.note || T(MOVES[e.item.dir]))] : [e.item.side, e.item.side === 'buy' ? T('خرید') : T('فروش'), `${money(e.item.amount, e.item.cur)}${e.item.customer ? ' · ' + esc(e.item.customer) : ''}`]);
+      const make = e => { const [tag, label, title] = what(e); return row(e.kind, e, tag, label, title, `${T('مانده')} ${num(e.after)}`, signed(e.delta), ''); };
+      return head(T('صندوق {0}', cur(id)), btn('new', T('واریز، برداشت، هزینه'), { cls: 'primary', icon: 'plus', attrs: `data-kind="move" data-cur="${id}"` })) +
+        `<div class="stack"><section class="hero"><div><div class="label">${T('موجودی')}</div><div class="big">${num(b.qty)} <small>${cur(id)}</small></div></div>
+        <dl><div><dt>${T('در دست')}</dt><dd>${num(d.hand[id])}</dd></div>${id === 'IRT' ? '' : `<div><dt>${T('میانگین خرید')}</dt><dd>${b.avg ? num(b.avg) : '—'}</dd></div><div><dt>${T('نرخ امروز')}</dt><dd>${state.rates[id] ? num(state.rates[id]) : '—'}</dd></div><div><dt>${T('سود این ارز')}</dt><dd>${num(b.profit)}</dd></div>`}</dl></section>
+        <section class="card"><header><h2>${T('گردش صندوق')}</h2></header>${log.length ? byDay(log, make) : `<p class="muted">${T('هنوز گردشی نیست.')}</p>`}</section></div>`;
+    },
+
+    customers() {
+      const q = L.nameKey(L.toLatinDigits(filters.q)), now = L.today();
+      const test = { '': () => true, owes: c => c.cur.IRT.balance > 0, owed: c => c.cur.IRT.balance < 0, due: c => c.due };
+      const list = data().people.filter(c => test[filters.side](c) && (c.key.includes(q) || (q && L.toLatinDigits(c.phone).includes(q)) || L.nameKey(c.note).includes(q)))
+        .sort((a, b) => (b.due && b.due <= now) - (a.due && a.due <= now) || Math.abs(b.cur.IRT.balance) - Math.abs(a.cur.IRT.balance) || (a.last < b.last ? 1 : -1));
+      return head(T('مشتری‌ها'), btn('person', T('مشتری تازه'), { cls: 'primary', icon: 'plus' })) +
+        `<div class="filters"><input type="search" data-filter="q" value="${esc(filters.q)}" placeholder="${T('نام، تلفن یا یادداشت')}" aria-label="${T('جستجو')}"><select data-filter="side" aria-label="${T('نوع')}">${options([['', T('همه')], ['owes', T('بدهکار به من')], ['owed', T('طلبکار از من')], ['due', T('پیگیری دارد')]], filters.side)}</select></div>
+        <div id="results">${list.length ? `<div class="card"><ul class="list">${list.map(personRow).join('')}</ul></div>` : `<div class="card empty"><p>${T('مشتری‌ای پیدا نشد. با ثبت معامله یا فیش، نام مشتری خودش اینجا می‌آید.')}</p></div>`}</div>`;
+    },
+
+    customer(key) {
+      const { c, people } = data(), x = people.find(p => p.key === key);
+      if (!x) return head(T('مشتری')) + `<div class="card empty"><p>${T('این مشتری پیدا نشد.')}</p><a class="btn" href="#/customers">${T('مشتری‌ها')}</a></div>`;
+      const mine = y => L.nameKey(y.customer) === key, t = newest(c.rows.filter(mine)), r = newest(state.receipts.filter(mine)), b = x.cur.IRT.balance;
+      const used = L.ALL_IDS.filter(id => { const y = x.cur[id]; return y.bought || y.sold || y.received || y.paid; }), k = `data-key="${esc(key)}"`;
+      const open = used.filter(id => x.cur[id].balance);
+      const tel = L.toLatinDigits(x.phone).replace(/[^\d+]/g, ''), wa = L.intlPhone(x.phone);
+      return head(esc(x.name), btn('person', T('ویرایش'), { icon: 'edit', attrs: k }) + btn('share', T('ارسال صورت‌حساب'), { icon: 'share', attrs: k }) + btn('print', T('چاپ'), { icon: 'print' })) +
+        `<div class="stack"><section class="hero"><div><div class="label">${T('مانده تومان')} · ${status(b)}</div><div class="big">${num(Math.abs(b))} <small>${T('تومان')}</small></div></div></section>
+        <div class="actions wrap no-print">${tel ? `<a class="btn" href="tel:${tel}">${icon(ICON.phone)}${T('تماس')}</a><a class="btn" href="https://wa.me/${wa}" target="_blank" rel="noopener">${icon(ICON.chat)}${T('واتساپ')}</a>` : ''}${btn('new', T('معامله'), { icon: 'plus', attrs: `data-name="${esc(x.name)}"` })}${btn('new', T('فیش'), { icon: 'plus', attrs: `data-kind="receipt" data-name="${esc(x.name)}"` })}</div>` +
+        (x.due ? `<div class="notice line no-print"><span><b>${dayName(x.due)}</b> ${esc(x.dueText || T('پیگیری'))}</span>${btn('due-done', T('انجام شد'), { icon: 'check', attrs: k })}</div>` : '') +
+        (x.note ? `<p class="card pre no-print">${esc(x.note)}</p>` : '') +
+        (open.length ? `<section class="card"><header><h2>${T('مانده‌ها')}</h2></header><ul class="list">${open.map(id => { const y = x.cur[id].balance; return `<li class="row flat"><span class="sign">${CUR[id].sign}</span><span class="main"><b>${money(Math.abs(y), id)}</b><span>${status(y)}</span></span>${btn('new', T('تسویه'), { cls: 'no-print', attrs: `data-kind="receipt" data-name="${esc(x.name)}" data-cur="${id}" data-dir="${y > 0 ? 'in' : 'out'}" data-amount="${Math.abs(y)}"` })}</li>`; }).join('')}</ul></section>` : '') +
+        (used.length ? `<section class="card"><header><h2>${T('خلاصه حساب')}</h2></header><div class="scroll"><table><thead><tr><th>${T('ارز')}</th><th>${T('ازش خریدم')}</th><th>${T('بهش فروختم')}</th><th>${T('دریافت کردم')}</th><th>${T('پرداخت کردم')}</th></tr></thead><tbody>${used.map(id => { const y = x.cur[id]; return `<tr><td>${cur(id)}</td><td>${num(y.bought)}</td><td>${num(y.sold)}</td><td>${num(y.received)}</td><td>${num(y.paid)}</td></tr>`; }).join('')}</tbody></table></div><p class="small muted no-print">${T('سود من از این مشتری')}: ${signed(x.profit)} ${T('تومان')}</p></section>` : '') +
+        (t.length ? `<section class="card"><header><h2>${T('معاملات')}</h2></header>${byDay(t, tradeRow)}</section>` : '') +
+        (r.length ? `<section class="card"><header><h2>${T('فیش‌ها')}</h2></header>${byDay(r, receiptRow)}</section>` : '') + '</div>';
+    },
+
+    reports() {
+      if (!month) { const p = cal().parts(L.today()); month = { y: p.y, m: p.m }; }
+      const { y, m } = month, days = L.daily(L.compute(state), cal().from(y, m, 1), cal().from(y, m, cal().length(y, m)));
+      const F = ['count', 'buy', 'sell', 'profit', 'expense', 'net'], s = {};
+      F.forEach(f => { s[f] = days.reduce((a, d) => a + d[f], 0); });
+      const cells = d => F.map(f => `<td>${f === 'net' || f === 'profit' ? signed(d[f]) : num(d[f])}</td>`).join('');
+      return head(T('گزارش ماه'), btn('month', T('ماه قبل'), { attrs: 'data-by="-1"' }) + btn('month', T('ماه بعد'), { attrs: 'data-by="1"' }) + btn('print', T('چاپ'), { icon: 'print' })) +
+        `<div class="stack"><section class="hero"><div><div class="label">${T('سود خالص')} ${cal().months[m - 1]} ${plain.format(y)}</div><div class="big">${num(s.net)} <small>${T('تومان')}</small></div></div>
+        <dl><div><dt>${T('سود معاملات')}</dt><dd>${num(s.profit)}</dd></div><div><dt>${T('هزینه‌ها')}</dt><dd>${num(s.expense)}</dd></div><div><dt>${T('تعداد معامله')}</dt><dd>${num(s.count)}</dd></div></dl></section>` +
+        (days.length ? `<section class="card"><div class="scroll"><table><thead><tr><th>${T('روز')}</th><th>${T('معامله')}</th><th>${T('خرید')}</th><th>${T('فروش')}</th><th>${T('سود')}</th><th>${T('هزینه')}</th><th>${T('خالص')}</th></tr></thead><tbody>${days.map(d => `<tr><td>${date(d.date)}</td>${cells(d)}</tr>`).join('')}</tbody><tfoot><tr><td>${T('جمع ماه')}</td>${cells(s)}</tr></tfoot></table></div></section>`
+          : `<div class="card empty"><p>${T('در این ماه معامله‌ای نیست.')}</p></div>`) + '</div>';
+    },
+
+    more() {
+      const link = (to, title, text) => `<li><a class="row flat2" href="#/${to}"><span class="main"><b>${title}</b><span>${text}</span></span></a></li>`;
+      return head(T('بیشتر')) + `<div class="card"><ul class="list">${link('boxes', T('صندوق‌ها'), T('موجودی هر ارز، گردش و هزینه‌ها'))}${link('receipts', T('فیش‌ها'), T('دریافت و پرداخت مشتری‌ها'))}${link('reports', T('گزارش ماه'), T('سود و هزینه هر روز'))}${link('settings', T('تنظیمات و پشتیبان'), T('زبان، ظاهر، موجودی اول، پشتیبان'))}</ul></div>`;
+    },
+
+    settings() {
+      const last = pref(BACKUP), theme = pref(THEME) || 'auto', o = state.opening, val = x => (x ? fmt(x) : '');
+      const radio = (name, list, v) => `<div class="seg">${list.map(([k, n]) => `<label><input type="radio" name="${name}" value="${k}" ${v === k ? 'checked' : ''}><span>${n}</span></label>`).join('')}</div>`;
+      return head(T('تنظیمات و پشتیبان')) + `<div class="stack">
+        <section class="card"><header><h2>${T('زبان و ظاهر')}</h2></header><div class="stack">${radio('lang', [['fa', 'فارسی'], ['tr', 'Türkçe']], lang)}${radio('theme', [['auto', T('خودکار')], ['light', T('روشن')], ['dark', T('تیره')]], theme)}
+          ${installEvent ? `<div>${btn('install', T('نصب روی این دستگاه'))}</div>` : `<p class="muted small">${T('برای نصب: در کروم از منوی مرورگر «نصب برنامه»، و در آیفون از دکمه اشتراک‌گذاری سافاری «Add to Home Screen» را بزنید.')}</p>`}</div></section>
+        <section class="card"><header><h2>${T('پشتیبان')}</h2></header><div class="stack">
+          <p>${T('داده‌ها فقط در این مرورگر است و جایی فرستاده نمی‌شود. اگر حافظه مرورگر پاک شود یا دستگاه گم شود، فقط با فایل پشتیبان برمی‌گردد.')}</p>
+          <p class="muted small">${T('آخرین پشتیبان')}: ${L.isIso(last) ? date(last) : T('هنوز گرفته نشده')}</p>
+          <div class="actions tools wrap">${btn('backup', T('گرفتن پشتیبان'), { cls: 'primary' })}${btn('restore', T('برگرداندن پشتیبان'))}</div>
+          <div class="actions tools wrap">${btn('csv', T('اکسل معاملات'), { attrs: 'data-list="trades"' })}${btn('csv', T('اکسل فیش‌ها'), { attrs: 'data-list="receipts"' })}${btn('csv', T('اکسل صندوق'), { attrs: 'data-list="moves"' })}</div>
+          <input type="file" id="file" accept=".json,application/json" hidden></div></section>
+        <section class="card"><header><h2>${T('موجودی اول')}</h2></header><form id="opening" class="stack" novalidate>
+          <p class="muted">${T('موجودی و نرخ خرید قبل از اولین معامله.')}</p>
+          <label class="field"><span>${T('موجودی {0}', T('تومان'))}</span><input class="n" inputmode="decimal" name="IRT" value="${val(o.IRT)}"></label>
+          ${L.CUR_IDS.map(id => `<div class="pair"><label class="field"><span>${T('موجودی {0}', cur(id))}</span><input class="n" inputmode="decimal" name="${id}-qty" value="${val(o[id].qty)}"></label><label class="field"><span>${T('نرخ خرید {0}', cur(id))}</span><input class="n" inputmode="decimal" name="${id}-rate" value="${val(o[id].rate)}"></label></div>`).join('')}
+          <p class="error" role="alert"></p><div><button class="btn primary">${T('ذخیره موجودی')}</button></div></form></section>
+        <section class="card"><header><h2>${T('پاک کردن')}</h2></header>${btn('wipe', T('پاک کردن همه داده‌ها'), { cls: 'danger' })}</section></div>`;
+    }
+  };
+
+  function personRow(c) {
+    const b = c.cur.IRT.balance, other = L.CUR_IDS.filter(id => c.cur[id].balance).length, late = c.due && c.due <= L.today();
+    const sub = c.due ? `${dayName(c.due)} · ${esc(c.dueText || T('پیگیری'))}` : c.last ? dayName(c.last) : digits(esc(c.phone)) || T('بدون معامله');
+    return `<li><a class="row" href="#/c/${encodeURIComponent(c.key)}"><span class="avatar">${esc(Array.from(c.name)[0])}</span><span class="main"><b>${esc(c.name)}</b><span class="${late ? 'late' : ''}">${sub}</span></span><span class="side"><b class="${tone(b)}">${num(Math.abs(b))}</b><span>${b || !other ? status(b) : T('مانده ارزی دارد')}</span></span></a></li>`;
+  }
+
+  /* One bar a day for 14 days, oldest first in reading order. */
+  function chart(c, now) {
+    const from = L.addDays(now, -13), map = new Map(L.daily(c, from, now).map(d => [d.date, d]));
+    const days = Array.from({ length: 14 }, (_, i) => map.get(L.addDays(from, i)) || { date: L.addDays(from, i), net: 0 });
+    const max = Math.max(0, ...days.map(d => d.net)), min = Math.min(0, ...days.map(d => d.net)), span = max - min || 1;
+    const zero = max || min ? max / span * 100 : 100, text = d => `${dayName(d.date)}: ${fmt(d.net)}`;
+    return `<section class="card"><header><h2>${T('سود خالص ۱۴ روز')}</h2><span class="small" id="readout" aria-live="polite">${text(days[13])}</span></header>
+      <div class="bars">${days.map((d, i) => `<button type="button" data-act="bar" aria-label="${text(d)}" aria-pressed="${i === 13}"><span class="axis" data-top="${zero}"></span>${d.net ? `<i class="${d.net < 0 ? 'neg' : ''}" data-top="${d.net > 0 ? zero - d.net / span * 100 : zero}" data-height="${Math.max(Math.abs(d.net) / span * 100, 1)}"></i>` : ''}</button>`).join('')}</div>
+      <div class="ends"><span>${date(from)}</span><span>${T('امروز')}</span></div></section>`;
+  }
 
   /* ---------- rendering ---------- */
 
+  // Which navigation item is lit for pages that have none of their own on a phone.
+  const UNDER = { receipts: 'more', boxes: 'more', reports: 'more', settings: 'more' };
+
+  function currentPage() {
+    const path = location.hash.replace(/^#\/?/, ''), at = path.indexOf('/'), name = at < 0 ? path || 'home' : path.slice(0, at);
+    let arg = '';
+    try { arg = decodeURIComponent(at < 0 ? '' : path.slice(at + 1)); } catch (e) { /* a broken link shows "not found" */ }
+    if (name === 'c') return { tab: 'customers', html: () => pages.customer(arg) };
+    if (name === 'box') return { tab: 'boxes', html: () => pages.box(arg) };
+    const tab = Object.prototype.hasOwnProperty.call(pages, name) && !['customer', 'box'].includes(name) ? name : 'home';
+    return { tab, html: pages[tab] };
+  }
+
   function render(keepScroll) {
-    const path = location.hash.replace(/^#\/?/, '');
-    let tab = path || 'home', html;
-    if (path.startsWith('c/')) {
-      let key = '';
-      try { key = decodeURIComponent(path.slice(2)); } catch (e) { /* a broken link shows "not found" */ }
-      tab = 'customers'; html = pages.customer(key);
-    } else {
-      if (!Object.prototype.hasOwnProperty.call(pages, tab) || tab === 'customer') tab = 'home';
-      html = pages[tab]();
-    }
-    view.innerHTML = html;
+    const { tab, html } = currentPage();
+    view.innerHTML = html();
     view.querySelectorAll('[data-top]').forEach(el => { el.style.top = el.dataset.top + '%'; if (el.dataset.height) el.style.height = el.dataset.height + '%'; });
-    document.querySelectorAll('.nav a').forEach(a => { if (a.dataset.tab === tab) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
-    $('#names').innerHTML = L.customers(state, L.compute(state).rows).map(c => `<option value="${esc(c.name)}">`).join('');
+    document.querySelectorAll('.nav a').forEach(a => {
+      if (a.dataset.tab === tab || a.dataset.tab === UNDER[tab]) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+    });
+    $('#names').innerHTML = data().people.map(c => `<option value="${esc(c.name)}">`).join('');
     if (!keepScroll) window.scrollTo(0, 0);
   }
 
   function setTheme() {
-    let t = 'auto';
-    try { t = localStorage.getItem(THEME) || 'auto'; } catch (e) { /* storage closed */ }
-    const dark = t === 'dark' || (t === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
+    const t = pref(THEME) || 'auto', dark = t === 'dark' || (t === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
     document.documentElement.dataset.theme = dark ? 'dark' : 'light';
     $('meta[name=theme-color]').content = dark ? '#0c1412' : '#eef2ef';
   }
 
   /* ---------- entry forms ---------- */
 
-  function dateFields(iso) {
-    const j = L.toJalali(iso), now = L.toJalali(L.today()).y, years = [];
-    for (let y = Math.min(j.y, now - 5); y <= Math.max(j.y, now + 1); y++) years.push(y);
+  function dateFields(iso, label) {
+    const p = cal().parts(iso), now = cal().parts(L.today()).y, years = [];
+    for (let y = Math.min(p.y, now - 5); y <= Math.max(p.y, now + 1); y++) years.push(y);
     const opts = (list, v, name) => list.map(x => `<option value="${x}" ${x === v ? 'selected' : ''}>${name(x)}</option>`).join('');
-    return `<fieldset><legend>تاریخ</legend><div class="date"><select name="jd" aria-label="روز">${opts(Array.from({ length: 31 }, (_, i) => i + 1), j.d, plain.format)}</select><select name="jm" aria-label="ماه">${opts(L.MONTHS.map((_, i) => i + 1), j.m, i => L.MONTHS[i - 1])}</select><select name="jy" aria-label="سال">${opts(years, j.y, plain.format)}</select></div></fieldset>`;
+    return `<fieldset><legend>${label}</legend><div class="date"><select name="jd" aria-label="${T('روز')}">${opts(Array.from({ length: 31 }, (_, i) => i + 1), p.d, plain.format)}</select><select name="jm" aria-label="${T('ماه')}">${opts(cal().months.map((_, i) => i + 1), p.m, i => cal().months[i - 1])}</select><select name="jy" aria-label="${T('سال')}">${opts(years, p.y, plain.format)}</select></div></fieldset>`;
   }
-  const seg = (name, list, v) => `<div class="seg">${list.map(([k, n]) => `<label><input type="radio" name="${name}" value="${k}" ${k === v ? 'checked' : ''}><span>${n}</span></label>`).join('')}</div>`;
+  const readDate = f => cal().from(+f.get('jy'), +f.get('jm'), +f.get('jd'));
+  const seg = (name, list, v, cls) => `<div class="seg ${cls || ''}">${list.map(([k, n]) => `<label><input type="radio" name="${name}" value="${k}" ${k === v ? 'checked' : ''}><span>${n}</span></label>`).join('')}</div>`;
   const field = (label, name, value, attrs) => `<label class="field"><span>${label}</span><input name="${name}" value="${esc(value || '')}" autocomplete="off" ${attrs || ''}></label>`;
+  const N = 'class="n" inputmode="decimal"';
+  // Up to six decimals, so that opening and saving an entry never rounds it.
+  const exact = x => (x ? new Intl.NumberFormat(lang === 'tr' ? 'tr-TR' : 'fa-IR', { maximumFractionDigits: 6 }).format(x) : '');
+  const titleBar = text => `<div class="title"><h2 id="dialog-title">${text}</h2><button type="button" class="btn icon" data-act="close" aria-label="${T('بستن')}">${icon(ICON.close)}</button></div>`;
 
-  function openForm(kind, item, name) {
-    const t = kind === 'trade', x = item || { date: L.today(), side: 'buy', dir: 'in', cur: t ? 'USD' : 'IRT', customer: name || '' };
-    const curs = L.CURRENCIES.map(c => [c.id, c.name]);
-    dialog.innerHTML = `<form novalidate data-kind="${kind}" data-n="${item ? item.n : ''}">
-      <div class="title"><h2 id="dialog-title">${item ? 'ویرایش' : 'ثبت'} ${t ? 'معامله' : 'فیش'}</h2><button type="button" class="btn icon" data-act="close" aria-label="بستن">${icon(ICON.close)}</button></div>
-      ${t ? seg('side', [['buy', 'خرید'], ['sell', 'فروش']], x.side) : seg('dir', [['in', 'دریافت از مشتری'], ['out', 'پرداخت به مشتری']], x.dir)}
-      ${seg('cur', t ? curs : [['IRT', 'تومان']].concat(curs), x.cur)}
-      ${t ? `<div class="pair">${field('مقدار', 'amount', x.amount && fmt(x.amount), 'class="n" inputmode="decimal"')}${field('نرخ (تومان)', 'rate', x.rate && fmt(x.rate), 'class="n" inputmode="decimal"')}</div><div class="sum" id="sum"></div>` : field('مبلغ', 'amount', x.amount && fmt(x.amount), 'class="n" inputmode="decimal"')}
-      ${field(t ? 'مشتری (اختیاری)' : 'مشتری', 'customer', x.customer, 'list="names" maxlength="80"')}
-      <div class="pair">${field('۴ رقم رسید', 'ref', faDigits(x.ref || ''), 'class="n" inputmode="numeric" maxlength="4"')}${field('توضیح', 'note', x.note, 'maxlength="200"')}</div>
-      ${dateFields(x.date)}
-      <p class="error" role="alert"></p>
-      <div class="actions"><button class="btn primary">ذخیره</button>${item ? `<button type="button" class="btn danger" data-act="delete" data-kind="${kind}" data-n="${item.n}">حذف</button>` : ''}</div></form>`;
-    dialog.showModal();
-    if (t) preview();
+  function show(html) {
+    dialog.innerHTML = html;
+    if (!dialog.open) dialog.showModal();
+    dialog.scrollTop = 0;
+  }
+
+  function openForm(kind, item, preset) {
+    const NAMES = { trade: T('معامله'), receipt: T('فیش'), move: T('صندوق') };
+    const x = item || Object.assign({ date: L.today(), side: 'buy', dir: 'in', cur: kind === 'trade' ? 'USD' : 'IRT', customer: '' }, preset);
+    if (!item && kind === 'move' && !(preset && preset.dir)) x.dir = 'expense';
+    const curs = (kind === 'trade' ? L.CUR_IDS : L.ALL_IDS).map(id => [id, cur(id)]);
+    repeat = '';
+    const top = { trade: () => seg('side', [['buy', T('خرید')], ['sell', T('فروش')]], x.side), receipt: () => seg('dir', [['in', T('دریافت از مشتری')], ['out', T('پرداخت به مشتری')]], x.dir), move: () => seg('dir', [['expense', T('هزینه')], ['in', T('واریز')], ['out', T('برداشت')]], x.dir) }[kind]();
+    show(`<form novalidate data-kind="${kind}" data-n="${item ? item.n : ''}">${titleBar(item ? T('ویرایش {0}', NAMES[kind]) : T('ثبت تازه'))}
+      ${item ? '' : seg('kind', Object.entries(NAMES), kind, 'tabs')}${top}${seg('cur', curs, x.cur, 'grid')}
+      ${kind === 'trade' ? `<div class="pair">${field(T('مقدار'), 'amount', exact(x.amount), N)}${field(T('نرخ (تومان)'), 'rate', exact(x.rate), N)}</div><div class="sum" id="sum"></div>` : field(T('مبلغ'), 'amount', exact(x.amount), N)}
+      ${kind === 'move' ? '' : field(kind === 'trade' ? T('مشتری (اختیاری)') : T('مشتری'), 'customer', x.customer, 'list="names" maxlength="80"')}
+      ${kind === 'trade' ? seg('settled', [['', T('می‌ماند به حساب')], ['1', T('همان‌جا تسویه شد')]], x.settled ? '1' : '') : ''}
+      ${kind === 'move' ? field(T('بابت'), 'note', x.note, 'maxlength="200"') : `<div class="pair">${field(T('۴ رقم رسید'), 'ref', digits(x.ref || ''), 'class="n" inputmode="numeric" maxlength="4"')}${field(T('توضیح'), 'note', x.note, 'maxlength="200"')}</div>`}
+      ${dateFields(x.date, T('تاریخ'))}<p class="error" role="alert"></p>
+      <div class="actions"><button class="btn primary">${T('ذخیره')}</button>${item ? btn('delete', T('حذف'), { cls: 'danger', attrs: `data-kind="${kind}" data-n="${item.n}"` }) : ''}</div></form>`);
+    if (kind === 'trade') preview();
     if (!item) dialog.querySelector('[name=amount]').focus();
   }
 
   function readForm(form) {
-    const f = new FormData(form), t = form.dataset.kind === 'trade';
-    const amount = L.parseNum(f.get('amount')), rate = t ? L.parseNum(f.get('rate')) : 1;
-    const customer = L.cleanName(f.get('customer')), date = L.fromJalali(+f.get('jy'), +f.get('jm'), +f.get('jd'));
-    const error = !(amount > 0) ? 'مقدار را با عدد بیشتر از صفر بنویسید.' : !(rate > 0) ? 'نرخ را با عدد بیشتر از صفر بنویسید.' : !t && !customer ? 'نام مشتری را بنویسید.' : !date ? 'این ماه چنین روزی ندارد؛ تاریخ را درست کنید.' : '';
-    const base = { date, customer, ref: L.toLatinDigits(f.get('ref')).replace(/\D/g, '').slice(0, 4), note: f.get('note').trim(), cur: f.get('cur'), amount };
-    return { error, item: t ? Object.assign(base, { side: f.get('side'), rate }) : Object.assign(base, { dir: f.get('dir') }) };
+    const f = new FormData(form), kind = form.dataset.kind, trade = kind === 'trade';
+    const amount = L.parseNum(f.get('amount'), lang), rate = trade ? L.parseNum(f.get('rate'), lang) : 1, customer = L.cleanName(f.get('customer') || ''), day = readDate(f);
+    const error = !(amount > 0) ? T('مقدار را با عدد بیشتر از صفر بنویسید.') : !(rate > 0) ? T('نرخ را با عدد بیشتر از صفر بنویسید.') : kind === 'receipt' && !customer ? T('نام مشتری را بنویسید.') : !day ? T('این ماه چنین روزی ندارد؛ تاریخ را درست کنید.') : '';
+    const item = { date: day, note: f.get('note').trim(), cur: f.get('cur'), amount };
+    if (kind !== 'move') Object.assign(item, { customer, ref: L.toLatinDigits(f.get('ref')).replace(/\D/g, '').slice(0, 4) });
+    return { error, item: Object.assign(item, trade ? { side: f.get('side'), rate, settled: f.get('settled') === '1' } : { dir: f.get('dir') }) };
   }
 
   // Shows the total, and for a sale the profit it would really get at its place in the ledger.
   function preview() {
     const form = dialog.querySelector('form'), box = $('#sum'), { error, item } = readForm(form);
-    if (error) { box.innerHTML = '<div><span class="muted">جمع</span><b>—</b></div>'; return; }
+    if (error) { box.innerHTML = `<div><span class="muted">${T('جمع')}</span><b>—</b></div>`; return; }
     const next = copy(), n = +form.dataset.n || next.seq + 1;
     next.trades = next.trades.filter(t => t.n !== n).concat(Object.assign(item, { n }));
-    const c = L.compute(next), row = c.rows.find(t => t.n === n), left = c.cash[item.cur].qty;
-    box.innerHTML = `<div><span class="muted">جمع</span><b>${num(row.total)} تومان</b></div>` +
-      (item.side === 'sell' ? `<div><span class="muted">سود</span><b>${row.profit === null ? 'نرخ خرید معلوم نیست' : signed(row.profit) + ' تومان'}</b></div>` : '') +
-      `<div><span class="muted">موجودی ${CUR[item.cur].name} بعد از ثبت</span><b class="${left < 0 ? 'bad' : ''}">${num(left)}</b></div>`;
+    const c = L.compute(next), t = c.rows.find(x => x.n === n), left = c.cash[item.cur].qty;
+    box.innerHTML = `<div><span class="muted">${T('جمع')}</span><b>${money(t.total)}</b></div>` +
+      (item.side === 'sell' ? `<div><span class="muted">${T('سود')}</span><b>${t.profit === null ? T('نرخ خرید معلوم نیست') : signed(t.profit) + ' ' + T('تومان')}</b></div>` : '') +
+      `<div><span class="muted">${T('صندوق {0} بعد از ثبت', cur(item.cur))}</span><b>${num(left, left < 0 ? 'bad' : '')}</b></div>`;
   }
 
   function saveEntry(form) {
-    const { error, item } = readForm(form);
-    form.querySelector('.error').textContent = error;
+    const { error, item } = readForm(form), kind = form.dataset.kind, n = +form.dataset.n, say = s => { form.querySelector('.error').textContent = s; };
+    say(error);
     if (error) return;
-    const next = copy(), list = form.dataset.kind === 'trade' ? next.trades : next.receipts, n = +form.dataset.n;
-    const at = list.findIndex(x => x.n === n);
-    if (n && at < 0) { form.querySelector('.error').textContent = 'این مورد دیگر وجود ندارد.'; return; }
+    const next = copy(), list = next[LISTS[kind]], at = list.findIndex(x => x.n === n);
+    if (n && at < 0) { say(T('این مورد دیگر وجود ندارد.')); return; }
+    // The same receipt entered twice is the usual cause of a wrong balance: warn once, then allow.
+    const print = JSON.stringify([item.ref, item.amount, item.cur, item.dir]);
+    if (kind === 'receipt' && item.ref && repeat !== print && list.some(x => x.n !== n && JSON.stringify([x.ref, x.amount, x.cur, x.dir]) === print)) {
+      repeat = print;
+      say(T('فیشی با همین شماره و مبلغ قبلاً ثبت شده. اگر تکراری نیست، دوباره ذخیره را بزنید.'));
+      return;
+    }
     if (n) list[at] = Object.assign(item, { n }); else list.push(Object.assign(item, { n: ++next.seq }));
     if (!commit(next)) return;
-    dialog.close(); render(true); toast('ذخیره شد');
+    dialog.close(); render(true); toast(T('ذخیره شد'));
+  }
+
+  function openPerson(key) {
+    const p = (key && data().people.find(x => x.key === key)) || { name: '', phone: '', note: '', due: '', dueText: '' };
+    show(`<form novalidate data-kind="person" data-old="${esc(p.name)}">${titleBar(p.name ? T('ویرایش {0}', T('مشتری')) : T('مشتری تازه'))}
+      ${field(T('نام'), 'name', p.name, 'maxlength="80"')}${field(T('تلفن'), 'phone', p.phone, 'type="tel" dir="ltr" maxlength="30"')}
+      <label class="field"><span>${T('یادداشت')}</span><textarea name="note" rows="3" maxlength="500">${esc(p.note)}</textarea></label>
+      <label class="check"><input type="checkbox" name="hasDue" ${p.due ? 'checked' : ''}><span>${T('یادآوری پیگیری')}</span></label>
+      <div id="due" class="stack" ${p.due ? '' : 'hidden'}>${dateFields(p.due || L.addDays(L.today(), 1), T('تاریخ پیگیری'))}${field(T('موضوع پیگیری'), 'dueText', p.dueText, 'maxlength="200"')}</div>
+      <p class="error" role="alert"></p><div class="actions"><button class="btn primary">${T('ذخیره')}</button></div></form>`);
+  }
+
+  function savePerson(form) {
+    const f = new FormData(form), name = L.cleanName(f.get('name')), old = form.dataset.old, due = f.get('hasDue') ? readDate(f) : '';
+    const error = !name ? T('نام مشتری را بنویسید.') : due === null ? T('این ماه چنین روزی ندارد؛ تاریخ را درست کنید.') : '';
+    form.querySelector('.error').textContent = error;
+    if (error) return;
+    const save = () => {
+      if (!commit(L.savePerson(copy(), old, { name, phone: f.get('phone').trim(), note: f.get('note').trim(), due, dueText: due ? f.get('dueText').trim() : '' }))) return;
+      dialog.close();
+      const to = '#/c/' + encodeURIComponent(L.nameKey(name));
+      if (location.hash === to) render(true); else location.hash = to;
+      toast(T('ذخیره شد'));
+    };
+    const taken = L.nameKey(name) !== L.nameKey(old) && data().people.some(x => x.key === L.nameKey(name));
+    if (!taken) save();
+    else if (!old) form.querySelector('.error').textContent = T('مشتری با این نام هست.');
+    else confirmBox(T('یکی کردن دو مشتری'), T('مشتری «{0}» از قبل هست. همه معاملات و فیش‌ها یکی می‌شود و جدا کردنش ممکن نیست.', esc(name)), T('یکی کن'), save);
+  }
+
+  function openRates() {
+    show(`<form novalidate data-kind="rates">${titleBar(T('نرخ امروز'))}<p class="muted">${T('فقط برای حساب کردن کل سرمایه. خانه خالی یعنی میانگین خرید.')}</p>
+      ${L.CUR_IDS.map(id => field(`${cur(id)} (${T('تومان')})`, id, exact(state.rates[id]), N)).join('')}<p class="error" role="alert"></p><div class="actions"><button class="btn primary">${T('ذخیره')}</button></div></form>`);
+  }
+
+  // Reads number fields; an empty one is 0. Gives null when any is not a valid number.
+  function readNumbers(form, names, negative) {
+    const f = new FormData(form), out = {};
+    for (const name of names) {
+      const s = f.get(name).trim(), v = s ? L.parseNum(s, lang) : 0;
+      if (isNaN(v) || (v < 0 && name !== negative)) return null;
+      out[name] = v;
+    }
+    return out;
+  }
+
+  function saveRates(form) {
+    const rates = readNumbers(form, L.CUR_IDS);
+    if (!rates) { form.querySelector('.error').textContent = T('همه خانه‌ها باید عدد باشند.'); return; }
+    if (commit(Object.assign(copy(), { rates }))) { dialog.close(); render(true); toast(T('ذخیره شد')); }
+  }
+
+  function saveOpening(form) {
+    const v = readNumbers(form, ['IRT'].concat(...L.CUR_IDS.map(id => [id + '-qty', id + '-rate'])), 'IRT');
+    const noRate = v && L.CUR_IDS.find(id => v[id + '-qty'] > 0 && !v[id + '-rate']);
+    const msg = !v ? T('همه خانه‌ها باید عدد باشند.') : noRate ? T('نرخ خرید {0} را هم بنویسید تا سود درست حساب شود.', cur(noRate)) : '';
+    form.querySelector('.error').textContent = msg;
+    if (msg) return;
+    const next = copy();
+    next.opening.IRT = v.IRT;
+    L.CUR_IDS.forEach(id => { next.opening[id] = { qty: v[id + '-qty'], rate: v[id + '-rate'] }; });
+    if (commit(next)) toast(T('موجودی اول ذخیره شد'));
   }
 
   function confirmBox(title, text, label, fn) {
-    dialog.innerHTML = `<form method="dialog"><div class="title"><h2 id="dialog-title">${title}</h2></div><p>${text}</p><div class="actions"><button type="button" class="btn danger" id="yes">${label}</button><button type="button" class="btn" data-act="close">انصراف</button></div></form>`;
-    if (!dialog.open) dialog.showModal();
+    show(`<form><div class="title"><h2 id="dialog-title">${title}</h2></div><p>${text}</p><div class="actions"><button type="button" class="btn danger" id="yes">${label}</button>${btn('close', T('انصراف'))}</div></form>`);
     $('#yes').onclick = () => { dialog.close(); fn(); };
   }
 
@@ -325,12 +469,11 @@
     setTimeout(() => URL.revokeObjectURL(url), 10000);
   }
 
+  // Written for the customer, so it says nothing about the user's own profit.
   function statement(key) {
-    const c = L.customers(state, L.compute(state).rows).find(x => x.key === key);
-    // Written for the customer, so it says nothing about the user's own profit.
-    const side = b => (b > 0 ? 'بدهی شما' : 'طلب شما');
-    const lines = [`صورت‌حساب ${c.name}`, jDate(L.today()), '', c.balance ? `${side(c.balance)}: ${fmt(Math.abs(c.balance))} تومان` : 'حساب تومان تسویه است.'];
-    L.CURRENCIES.forEach(x => { const b = c.cur[x.id].balance; if (b) lines.push(`${side(b)}: ${fmt(Math.abs(b))} ${x.name}`); });
+    const c = data().people.find(x => x.key === key), lines = [T('صورت‌حساب {0}', c.name), date(L.today()), ''];
+    L.ALL_IDS.forEach(id => { const b = c.cur[id].balance; if (b) lines.push(`${b > 0 ? T('بدهی شما') : T('طلب شما')}: ${fmt(Math.abs(b))} ${cur(id)}`); });
+    if (lines.length === 3) lines.push(T('حساب تسویه است.'));
     return lines.join('\n');
   }
 
@@ -339,67 +482,76 @@
     if (navigator.share) {
       try { await navigator.share({ text }); return; } catch (e) { if (e.name === 'AbortError') return; }
     }
-    try { await navigator.clipboard.writeText(text); toast('متن صورت‌حساب کپی شد'); } catch (e) { toast('کپی نشد. از دکمه چاپ استفاده کنید.'); }
+    try { await navigator.clipboard.writeText(text); toast(T('متن صورت‌حساب کپی شد')); } catch (e) { toast(T('کپی نشد. از دکمه چاپ استفاده کنید.')); }
   }
 
-  function csv(kind) {
-    const rows = kind === 'trades'
-      ? [['تاریخ', 'تاریخ میلادی', 'خرید/فروش', 'ارز', 'مقدار', 'نرخ', 'مبلغ', 'سود', 'مشتری', 'رسید', 'توضیح']].concat(L.compute(state).rows.map(t => [jIso(t.date), t.date, t.side === 'buy' ? 'خرید' : 'فروش', CUR[t.cur].name, t.amount, t.rate, t.total, t.profit === null ? '' : t.profit, t.customer, t.ref, t.note]))
-      : [['تاریخ', 'تاریخ میلادی', 'دریافت/پرداخت', 'مشتری', 'مبلغ', 'ارز', 'رسید', 'توضیح']].concat(state.receipts.slice().sort(L.inOrder).map(r => [jIso(r.date), r.date, r.dir === 'in' ? 'دریافت' : 'پرداخت', r.customer, r.amount, CUR[r.cur].name, r.ref, r.note]));
-    download(`sarrafi-${kind}-${L.today()}.csv`, L.toCsv(rows), 'text/csv;charset=utf-8');
+  function csv(list) {
+    const day = x => { const j = L.toJalali(x.date); return [`${j.y}/${String(j.m).padStart(2, '0')}/${String(j.d).padStart(2, '0')}`, x.date]; };
+    const c = L.compute(state), dates = [T('تاریخ شمسی'), T('تاریخ میلادی')];
+    const rows = {
+      trades: () => [dates.concat(T('نوع'), T('ارز'), T('مقدار'), T('نرخ'), T('مبلغ'), T('سود'), T('مشتری'), T('رسید'), T('تسویه شده'), T('توضیح'))].concat(c.rows.map(t => day(t).concat(t.side === 'buy' ? T('خرید') : T('فروش'), cur(t.cur), t.amount, t.rate, t.total, t.profit === null ? '' : t.profit, t.customer, t.ref, t.settled ? T('بله') : '', t.note))),
+      receipts: () => [dates.concat(T('نوع'), T('مشتری'), T('مبلغ'), T('ارز'), T('رسید'), T('توضیح'))].concat(state.receipts.slice().sort(L.inOrder).map(r => day(r).concat(r.dir === 'in' ? T('دریافت') : T('پرداخت'), r.customer, r.amount, cur(r.cur), r.ref, r.note))),
+      moves: () => [dates.concat(T('نوع'), T('مبلغ'), T('ارز'), T('بابت'))].concat(c.moves.map(m => day(m).concat(T(MOVES[m.dir]), m.amount, cur(m.cur), m.note)))
+    }[list]();
+    download(`sarrafi-${list}-${L.today()}.csv`, L.toCsv(rows), 'text/csv;charset=utf-8');
   }
-  const jIso = iso => { const j = L.toJalali(iso); return `${j.y}/${String(j.m).padStart(2, '0')}/${String(j.d).padStart(2, '0')}`; };
 
   async function restore(file) {
     let next;
-    try { next = L.readBackup(JSON.parse(await file.text())); } catch (e) { toast(e instanceof SyntaxError ? 'این فایل، پشتیبان این برنامه نیست.' : e.message); return; }
-    confirmBox('برگرداندن پشتیبان', `${fmt(next.trades.length)} معامله و ${fmt(next.receipts.length)} فیش جای داده‌های فعلی (${fmt(state.trades.length)} معامله و ${fmt(state.receipts.length)} فیش) را می‌گیرد.`, 'جایگزین کن', () => {
+    try { next = L.readBackup(JSON.parse(await file.text())); } catch (e) { toast(T(e instanceof SyntaxError ? 'این فایل، پشتیبان این برنامه نیست.' : e.message)); return; }
+    confirmBox(T('برگرداندن پشتیبان'), T('{0} معامله و {1} فیش جای داده‌های فعلی ({2} معامله و {3} فیش) را می‌گیرد.', fmt(next.trades.length), fmt(next.receipts.length), fmt(state.trades.length), fmt(state.receipts.length)), T('جایگزین کن'), () => {
       broken = false;
-      if (commit(next)) { render(); toast('پشتیبان برگشت'); }
+      if (commit(next)) { render(); toast(T('پشتیبان برگشت')); }
     });
   }
 
   function sample() {
-    const s = L.emptyState(), d = n => L.addDays(L.today(), -n);
-    const t = (ago, side, cur, amount, rate, customer) => s.trades.push({ n: ++s.seq, date: d(ago), side, cur, amount, rate, customer, ref: '', note: '' });
-    const r = (ago, dir, cur, amount, customer, ref) => s.receipts.push({ n: ++s.seq, date: d(ago), dir, cur, amount, customer, ref, note: '' });
-    const [a, b, c] = ['مشتری نمونه ۱', 'مشتری نمونه ۲', 'مشتری نمونه ۳'];
+    const s = L.emptyState(), d = n => L.addDays(L.today(), -n), [a, b, c] = [1, 2, 3].map(i => `${T('مشتری نمونه')} ${plain.format(i)}`);
+    const t = (ago, side, id, amount, rate, customer, settled) => s.trades.push({ n: ++s.seq, date: d(ago), side, cur: id, amount, rate, customer, settled: !!settled, ref: '', note: '' });
+    const r = (ago, dir, id, amount, customer, ref) => s.receipts.push({ n: ++s.seq, date: d(ago), dir, cur: id, amount, customer, ref, note: '' });
+    const m = (ago, dir, id, amount, note) => s.moves.push({ n: ++s.seq, date: d(ago), dir, cur: id, amount, note });
     s.opening.IRT = 5e9;
-    t(13, 'buy', 'USD', 8000, 100000, a); t(12, 'sell', 'USD', 1500, 101200, b); t(10, 'buy', 'TRY', 90000, 2400, c); t(9, 'sell', 'USD', 2000, 99400, c);
-    t(7, 'sell', 'TRY', 30000, 2465, b); t(6, 'buy', 'EUR', 2500, 117000, a); t(5, 'sell', 'EUR', 900, 118600, c); t(3, 'sell', 'USD', 1200, 102300, a);
-    t(2, 'buy', 'CNY', 20000, 14100, b); t(1, 'sell', 'TRY', 25000, 2480, a); t(0, 'sell', 'USD', 1000, 102900, b);
-    r(8, 'in', 'IRT', 120000000, b, '4821'); r(4, 'out', 'IRT', 600000000, a, '1093'); r(1, 'in', 'IRT', 80000000, c, '7750');
-    if (commit(s)) { render(); toast('داده نمونه است؛ از تنظیمات پاکش کنید.'); }
+    t(13, 'buy', 'USD', 8000, 100000, a); t(12, 'sell', 'USD', 1500, 101200, b, true); t(11, 'buy', 'USDT', 6000, 99500, c); t(10, 'buy', 'TRY', 90000, 2400, c, true); t(9, 'sell', 'USD', 2000, 99400, c);
+    t(8, 'buy', 'AED', 20000, 27200, a, true); t(7, 'sell', 'TRY', 30000, 2465, b); t(6, 'buy', 'EUR', 2500, 117000, a, true); t(5, 'sell', 'EUR', 900, 118600, c, true); t(4, 'sell', 'USDT', 2500, 100400, b);
+    t(3, 'sell', 'AED', 7000, 27600, a); t(2, 'buy', 'CNY', 20000, 14100, b, true); t(1, 'sell', 'TRY', 25000, 2480, a, true); t(0, 'sell', 'USD', 1000, 102900, b);
+    r(8, 'in', 'IRT', 120000000, b, '4821'); r(4, 'out', 'IRT', 600000000, a, '1093'); r(3, 'in', 'USD', 8000, a, '7750');
+    m(6, 'expense', 'IRT', 1500000, T('اجاره')); m(2, 'expense', 'IRT', 400000, T('کارمزد بانک'));
+    s.people.push({ name: b, phone: '', note: T('معمولاً عصرها جواب می‌دهد.'), due: L.today(), dueText: T('یادآوری تسویه تومان') });
+    if (commit(s)) { render(); toast(T('داده نمونه است؛ از تنظیمات پاکش کنید.')); }
   }
 
   /* ---------- events ---------- */
 
   const actions = {
-    'new-trade': () => openForm('trade'),
-    'new-receipt': b => openForm('receipt', null, b.dataset.name),
-    'edit-trade': b => { const x = state.trades.find(t => t.n === +b.dataset.n); if (x) openForm('trade', x); },
-    'edit-receipt': b => { const x = state.receipts.find(r => r.n === +b.dataset.n); if (x) openForm('receipt', x); },
+    new: b => { const x = b.dataset, preset = {}; if (x.name) preset.customer = x.name; if (x.cur) preset.cur = x.cur; if (x.dir) preset.dir = x.dir; if (x.amount) preset.amount = +x.amount; openForm(x.kind || 'trade', null, preset); },
+    edit: b => { const x = state[LISTS[b.dataset.kind]].find(y => y.n === +b.dataset.n); if (x) openForm(b.dataset.kind, x); },
+    person: b => openPerson(b.dataset.key),
+    rates: openRates,
     close: () => dialog.close(),
     delete: b => {
-      const before = copy(), next = copy(), k = b.dataset.kind === 'trade' ? 'trades' : 'receipts';
+      const before = copy(), next = copy(), k = LISTS[b.dataset.kind];
       next[k] = next[k].filter(x => x.n !== +b.dataset.n);
-      if (commit(next)) { dialog.close(); render(true); toast('حذف شد', 'برگردان', () => { if (commit(before)) render(true); }); }
+      if (commit(next)) { dialog.close(); render(true); toast(T('حذف شد'), T('برگردان'), () => { if (commit(before)) render(true); }); }
+    },
+    'due-done': b => {
+      const next = copy(), p = next.people.find(x => L.nameKey(x.name) === b.dataset.key);
+      Object.assign(p, { due: '', dueText: '' });
+      if (commit(next)) { render(true); toast(T('پیگیری انجام شد')); }
     },
     more: () => { limit += 200; render(true); },
     month: b => { let m = month.m + +b.dataset.by, y = month.y; if (m < 1) { m = 12; y--; } if (m > 12) { m = 1; y++; } month = { y, m }; render(true); },
-    bar: b => { document.querySelectorAll('.bars button').forEach(x => x.setAttribute('aria-pressed', x === b)); $('#readout').innerHTML = b.dataset.text; },
+    bar: b => { document.querySelectorAll('.bars button').forEach(x => x.setAttribute('aria-pressed', x === b)); $('#readout').textContent = b.getAttribute('aria-label'); },
     share: b => share(b.dataset.key),
     print: () => window.print(),
-    csv: b => csv(b.dataset.kind),
+    csv: b => csv(b.dataset.list),
     sample,
     backup: () => {
-      if (broken) { toast('داده‌ها خوانده نشد؛ پشتیبان گرفته نشد.'); return; }
+      if (broken) { toast(T('داده‌ها خوانده نشد؛ پشتیبان گرفته نشد.')); return; }
       download(`sarrafi-backup-${L.today()}.json`, JSON.stringify(state), 'application/json');
-      try { localStorage.setItem(BACKUP, L.today()); } catch (e) { /* only the reminder date is lost */ }
-      render(true);
+      pref(BACKUP, L.today()); render(true);
     },
     restore: () => $('#file').click(),
-    wipe: () => confirmBox('پاک کردن همه داده‌ها', 'همه معاملات، فیش‌ها و موجودی اول از این دستگاه پاک می‌شود و فقط با فایل پشتیبان برمی‌گردد.', 'همه را پاک کن', () => { broken = false; if (commit(L.emptyState())) { render(); toast('پاک شد'); } }),
+    wipe: () => confirmBox(T('پاک کردن همه داده‌ها'), T('همه معاملات، فیش‌ها، صندوق‌ها و مشتری‌ها از این دستگاه پاک می‌شود و فقط با فایل پشتیبان برمی‌گردد.'), T('همه را پاک کن'), () => { broken = false; if (commit(L.emptyState())) { render(); toast(T('پاک شد')); } }),
     install: async () => { const e = installEvent; installEvent = null; if (e) await e.prompt(); render(true); }
   };
 
@@ -412,47 +564,49 @@
 
   document.addEventListener('submit', e => {
     e.preventDefault();
-    if (e.target.id === 'opening') {
-      const next = copy(), f = new FormData(e.target);
-      let bad = false;
-      const read = name => { const s = f.get(name).trim(), v = s ? L.parseNum(s) : 0; if (isNaN(v) || (name !== 'IRT' && v < 0)) bad = true; return v; };
-      L.CUR_IDS.forEach(id => { next.opening[id] = { qty: read(id + '-qty'), rate: read(id + '-rate') }; });
-      next.opening.IRT = read('IRT');
-      const noRate = L.CURRENCIES.find(c => next.opening[c.id].qty > 0 && !next.opening[c.id].rate);
-      const msg = bad ? 'همه خانه‌ها باید عدد باشند.' : noRate ? `نرخ خرید ${noRate.name} را هم بنویسید تا سود درست حساب شود.` : '';
-      e.target.querySelector('.error').textContent = msg;
-      if (!msg && commit(next)) toast('موجودی اول ذخیره شد');
-    } else if (e.target.dataset.kind) saveEntry(e.target);
+    const f = e.target, save = { person: savePerson, rates: saveRates }[f.dataset.kind];
+    if (f.id === 'opening') saveOpening(f); else if (save) save(f); else if (f.dataset.kind) saveEntry(f);
   });
 
-  // Groups thousands while typing and keeps the caret beside the same digit.
-  function group(input) {
-    const raw = L.toLatinDigits(input.value).replace(/٫/g, '.'), right = raw.slice(input.selectionStart).replace(/[^\d.]/g, '').length;
-    const neg = /^\s*[-−]/.test(raw) && input.name === 'IRT', s = raw.replace(/[^\d.]/g, ''), dot = s.indexOf('.');
-    const whole = (dot < 0 ? s : s.slice(0, dot)).replace(/^0+(?=\d)/, ''), dec = dot < 0 ? '' : '٫' + s.slice(dot + 1).replace(/\./g, '');
-    const out = (neg ? '-' : '') + faDigits(whole.replace(/\B(?=(\d{3})+$)/g, '٬') + dec);
+  /* Groups thousands while typing and keeps the caret beside the same digit.
+     A separator the user types is always the decimal point; the ones already there are grouping. */
+  function group(input, e) {
+    const [sep, dec] = lang === 'tr' ? ['.', ','] : ['٬', '٫'];
+    let raw = L.toLatinDigits(input.value), at = input.selectionStart;
+    const neg = /^\s*[-−]/.test(raw) && input.name === 'IRT';
+    if (e.inputType === 'insertFromPaste' || e.inputType === 'insertFromDrop') { raw = L.guessNumber(raw).replace('.', 'D'); at = raw.length; }
+    else {
+      const typed = /^[.,٬٫]$/.test(e.data || '') && at > 0;
+      if (typed) raw = raw.slice(0, at - 1) + (raw.includes(dec) && raw.indexOf(dec) !== at - 1 ? '' : 'D') + raw.slice(at);
+      raw = raw.split(dec).join('D');
+      at = Math.min(at, raw.length);
+    }
+    const right = raw.slice(at).replace(/[^\dD]/g, '').length, s = raw.replace(/[^\dD]/g, ''), dot = s.indexOf('D');
+    const whole = (dot < 0 ? s : s.slice(0, dot)).replace(/^0+(?=\d)/, ''), tail = dot < 0 ? '' : dec + s.slice(dot + 1).replace(/D/g, '');
+    const out = (neg ? '-' : '') + digits(whole.replace(/\B(?=(\d{3})+$)/g, sep) + tail);
     let pos = out.length;
-    for (let left = right; left > 0 && pos > 0; pos--) if (/[۰-۹٫]/.test(out[pos - 1])) left--;
+    for (let left = right; left > 0 && pos > 0; pos--) if (out[pos - 1] !== sep) left--;
     input.value = out;
     input.setSelectionRange(pos, pos);
   }
 
   document.addEventListener('input', e => {
     const x = e.target;
-    if (x.matches('input.n') && x.name !== 'ref') group(x);
+    if (x.matches('input.n') && x.name !== 'ref') group(x, e);
     if (x.dataset.filter) {
       filters[x.dataset.filter] = x.value; limit = 100;
       const page = document.createElement('div');
-      page.innerHTML = pages[location.hash.replace(/^#\/?/, '')]();
+      page.innerHTML = currentPage().html();
       $('#results').replaceWith(page.querySelector('#results'));
-    } else if (x.name === 'theme') {
-      try { localStorage.setItem(THEME, x.value); } catch (err) { /* applies to this visit only */ }
-      setTheme();
-    } else if (x.closest('form[data-kind=trade]')) preview();
+    } else if (x.name === 'theme') { pref(THEME, x.value); setTheme(); }
+    else if (x.name === 'lang') { pref(LANG, x.value); setLang(x.value); render(true); }
+    else if (x.name === 'hasDue') $('#due').hidden = !x.checked;
+    else if (x.name === 'kind') { const name = dialog.querySelector('[name=customer]'); openForm(x.value, null, name && name.value ? { customer: name.value } : {}); }
+    else if (x.closest('form[data-kind=trade]')) preview();
   });
   document.addEventListener('change', e => { if (e.target.id === 'file' && e.target.files[0]) { restore(e.target.files[0]); e.target.value = ''; } });
 
-  window.addEventListener('hashchange', () => { filters = { q: '', side: '', cur: '' }; limit = 100; if (dialog.open) dialog.close(); render(); view.focus({ preventScroll: true }); });
+  window.addEventListener('hashchange', () => { resetFilters(); if (dialog.open) dialog.close(); render(); view.focus({ preventScroll: true }); });
   // Another tab saved: take its data, so that this one never writes over it.
   window.addEventListener('storage', e => { if (e.key === KEY || e.key === null) { load(); if (!dialog.open) render(true); } });
   dialog.addEventListener('close', () => { dialog.innerHTML = ''; });
@@ -461,7 +615,7 @@
 
   if ('serviceWorker' in navigator) {
     const had = !!navigator.serviceWorker.controller;
-    const offer = w => toast('نسخه تازه آماده است', 'به‌روز کن', () => w.postMessage('activate'));
+    const offer = w => toast(T('نسخه تازه آماده است'), T('به‌روز کن'), () => w.postMessage('activate'));
     navigator.serviceWorker.addEventListener('controllerchange', () => { if (had) location.reload(); });
     navigator.serviceWorker.register('sw.js').then(reg => {
       if (reg.waiting && had) offer(reg.waiting);
@@ -469,5 +623,5 @@
     }).catch(() => { /* the app still works, only not offline */ });
   }
 
-  load(); setTheme(); render();
+  setLang(pref(LANG)); load(); setTheme(); render();
 })();

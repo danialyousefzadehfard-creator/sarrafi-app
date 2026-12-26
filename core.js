@@ -2,23 +2,25 @@
 (function (root) {
   'use strict';
 
+  // To add a currency, add a line here and its name to i18n.js. Every page and cash box follows.
   const CURRENCIES = [
     { id: 'USD', name: 'دلار', sign: '$' },
-    { id: 'TRY', name: 'لیر', sign: '₺' },
+    { id: 'USDT', name: 'تتر', sign: '₮' },
     { id: 'EUR', name: 'یورو', sign: '€' },
+    { id: 'AED', name: 'درهم', sign: 'د.إ' },
+    { id: 'TRY', name: 'لیر', sign: '₺' },
     { id: 'CNY', name: 'یوان', sign: '¥' }
   ];
-  const CUR_IDS = CURRENCIES.map(c => c.id);
-  const MONTHS = ['فروردین', 'اردیبهشت', 'خرداد', 'تیر', 'مرداد', 'شهریور', 'مهر', 'آبان', 'آذر', 'دی', 'بهمن', 'اسفند'];
+  const CUR_IDS = CURRENCIES.map(c => c.id), ALL_IDS = ['IRT'].concat(CUR_IDS);
   const DAY = 86400000;
 
   // Removes floating-point residue such as 0.30000000000000004.
   const clean = x => Math.round(x * 1e6) / 1e6;
 
   function emptyState() {
-    const opening = { IRT: 0 };
-    CUR_IDS.forEach(id => { opening[id] = { qty: 0, rate: 0 }; });
-    return { v: 1, seq: 0, opening, trades: [], receipts: [] };
+    const opening = { IRT: 0 }, rates = {};
+    CUR_IDS.forEach(id => { opening[id] = { qty: 0, rate: 0 }; rates[id] = 0; });
+    return { v: 2, seq: 0, opening, rates, trades: [], receipts: [], moves: [], people: [] };
   }
 
   /* ---------- text and numbers ---------- */
@@ -29,10 +31,21 @@
       .replace(/[٠-٩]/g, d => d.charCodeAt(0) - 0x0660);
   }
 
-  // Commas are thousands separators; "." and "٫" are the decimal point.
-  function parseNum(s) {
-    const t = toLatinDigits(s).replace(/[,٬،\s\u200e\u200f]/g, '').replace(/٫/g, '.').replace(/−/g, '-');
+  // Persian writes 1٬000٫5 (or 1,000.5) and Turkish 1.000,5.
+  function parseNum(s, lang) {
+    let t = toLatinDigits(s).replace(/[\s\u200e\u200f]/g, '').replace(/−/g, '-');
+    t = lang === 'tr' ? t.replace(/\./g, '').replace(/,/g, '.') : t.replace(/[,٬،]/g, '').replace(/٫/g, '.');
     return /^-?(\d+\.?\d*|\.\d+)$/.test(t) ? Number(t) : NaN;
+  }
+
+  // For pasted text, whose separators may follow another country's habit. Gives plain "1000.5".
+  function guessNumber(s) {
+    const t = toLatinDigits(s).replace(/[^\d.,٬٫]/g, '').replace(/٬/g, ',').replace(/٫/g, '.');
+    const last = Math.max(t.lastIndexOf('.'), t.lastIndexOf(',')), seps = t.replace(/\d/g, '');
+    if (last < 0) return t;
+    const mixed = seps.includes('.') && seps.includes(','), tail = t.length - last - 1;
+    const decimal = mixed ? seps.split(t[last]).length === 2 : seps.length === 1 && tail !== 3;
+    return decimal ? t.slice(0, last).replace(/[.,]/g, '') + '.' + t.slice(last + 1) : t.replace(/[.,]/g, '');
   }
 
   function cleanName(s) {
@@ -40,7 +53,16 @@
   }
   const nameKey = s => cleanName(s).toLowerCase();
 
-  /* ---------- dates: stored as YYYY-MM-DD, shown in the Solar Hijri calendar ---------- */
+  // International form for a WhatsApp link: 09... is Iran, 05... with 11 digits is Turkey.
+  function intlPhone(s) {
+    const d = toLatinDigits(s).replace(/\D/g, '');
+    if (/^00/.test(d)) return d.slice(2);
+    if (/^09\d{9}$/.test(d)) return '98' + d.slice(1);
+    if (/^05\d{9}$/.test(d)) return '90' + d.slice(1);
+    return d;
+  }
+
+  /* ---------- dates: stored as YYYY-MM-DD ---------- */
 
   const jFormat = new Intl.DateTimeFormat('en-US-u-ca-persian-nu-latn', { timeZone: 'UTC', year: 'numeric', month: 'numeric', day: 'numeric' });
   const isoToMs = iso => Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10));
@@ -67,11 +89,21 @@
     return null;
   }
 
-  function monthLength(y, m) {
-    if (m <= 6) return 31;
-    if (m <= 11) return 30;
-    return fromJalali(y, 12, 30) ? 30 : 29;
-  }
+  // Persian shows the Solar Hijri calendar and Turkish the Gregorian one.
+  const CALENDARS = {
+    fa: {
+      months: ['فروردین', 'اردیبهشت', 'خرداد', 'تیر', 'مرداد', 'شهریور', 'مهر', 'آبان', 'آذر', 'دی', 'بهمن', 'اسفند'],
+      parts: toJalali,
+      from: fromJalali,
+      length: (y, m) => (m <= 6 ? 31 : m <= 11 || fromJalali(y, 12, 30) ? 30 : 29)
+    },
+    tr: {
+      months: ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'],
+      parts: iso => ({ y: +iso.slice(0, 4), m: +iso.slice(5, 7), d: +iso.slice(8, 10) }),
+      from: (y, m, d) => { const iso = `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`; return isIso(iso) ? iso : null; },
+      length: (y, m) => new Date(Date.UTC(y, m, 0)).getUTCDate()
+    }
+  };
 
   function today() {
     return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tehran', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
@@ -82,112 +114,180 @@
   const inOrder = (a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.n - b.n);
 
   /* Profit exists only on a sale: amount x (sale rate - moving weighted-average cost).
-     It is null when no purchase and no opening rate gives a cost. */
+     It is null when no purchase and no opening rate gives a cost.
+     Moves put money in or take it out of one box at its current average, so they never
+     change the average. An expense also lowers the net profit, at that average.
+     log[cur] is every change of a box with the quantity after it. */
   function compute(state) {
-    const cash = {};
-    CUR_IDS.forEach(id => {
-      const o = state.opening[id];
-      cash[id] = { qty: o.qty, avg: o.rate, bought: 0, sold: 0, profit: 0 };
+    const cash = {}, log = {};
+    ALL_IDS.forEach(id => {
+      const o = id === 'IRT' ? { qty: state.opening.IRT, rate: 1 } : state.opening[id];
+      cash[id] = { qty: o.qty, avg: o.rate, profit: 0 };
+      log[id] = [];
     });
-    const rows = [];
-    let toman = state.opening.IRT, profit = 0, missing = 0;
+    const rows = [], moves = [];
+    let profit = 0, expense = 0, missing = 0;
+    const shift = (id, delta, kind, item) => {
+      cash[id].qty = clean(cash[id].qty + delta);
+      log[id].push({ kind, item, delta, after: cash[id].qty, date: item.date, n: item.n });
+    };
 
-    state.trades.slice().sort(inOrder).forEach(t => {
-      const c = cash[t.cur], total = clean(t.amount * t.rate);
-      let p = null;
-      if (t.side === 'buy') {
-        c.avg = c.qty <= 0 ? t.rate : (c.qty * c.avg + t.amount * t.rate) / (c.qty + t.amount);
-        c.qty = clean(c.qty + t.amount);
-        c.bought = clean(c.bought + t.amount);
-        toman = clean(toman - total);
-      } else {
-        if (c.avg > 0) {
-          p = clean(t.amount * (t.rate - c.avg));
+    state.trades.map(x => ({ x, trade: true })).concat(state.moves.map(x => ({ x, trade: false })))
+      .sort((a, b) => inOrder(a.x, b.x)).forEach(({ x, trade }) => {
+        const c = cash[x.cur];
+        if (!trade) {
+          let cost = 0;
+          if (x.dir === 'expense') {
+            if (c.avg > 0) cost = clean(x.amount * c.avg); else missing++;
+            expense = clean(expense + cost);
+          }
+          const row = Object.assign({}, x, { cost });
+          moves.push(row);
+          shift(x.cur, x.dir === 'in' ? x.amount : -x.amount, 'move', row);
+          return;
+        }
+        const total = clean(x.amount * x.rate), buy = x.side === 'buy';
+        let p = null;
+        if (buy) c.avg = c.qty <= 0 || !c.avg ? x.rate : (c.qty * c.avg + x.amount * x.rate) / (c.qty + x.amount);
+        else if (c.avg > 0) {
+          p = clean(x.amount * (x.rate - c.avg));
           c.profit = clean(c.profit + p);
           profit = clean(profit + p);
         } else missing++;
-        c.qty = clean(c.qty - t.amount);
-        c.sold = clean(c.sold + t.amount);
-        toman = clean(toman + total);
-      }
-      rows.push(Object.assign({}, t, { total, avg: c.avg, profit: p }));
-    });
-    return { cash, toman, profit, missing, rows };
+        const row = Object.assign({}, x, { total, avg: c.avg, profit: p });
+        rows.push(row);
+        shift(x.cur, buy ? x.amount : -x.amount, 'trade', row);
+        shift('IRT', buy ? -total : total, 'trade', row);
+      });
+    return { cash, log, rows, moves, profit, expense, net: clean(profit - expense), missing };
   }
 
-  /* balance > 0: the customer owes me. Foreign-currency receipts count only in
-     that currency's own balance, never in the toman one. */
+  /* balance > 0: the customer owes me. Foreign-currency receipts count only in that
+     currency's own balance. A trade settled on the spot counts as received and paid at once. */
   function customers(state, rows) {
     const map = new Map();
+    const box = () => ({ bought: 0, sold: 0, received: 0, paid: 0, balance: 0 });
     const get = name => {
       const k = nameKey(name);
       if (!map.has(k)) {
         const cur = {};
-        CUR_IDS.forEach(id => { cur[id] = { bought: 0, sold: 0, received: 0, paid: 0, balance: 0 }; });
-        map.set(k, { key: k, name: cleanName(name), bought: 0, sold: 0, received: 0, paid: 0, balance: 0, profit: 0, count: 0, last: '', cur });
+        ALL_IDS.forEach(id => { cur[id] = box(); });
+        map.set(k, { key: k, name: cleanName(name), phone: '', note: '', due: '', dueText: '', profit: 0, count: 0, last: '', cur });
       }
       return map.get(k);
     };
+    const add = (o, f, x) => { o[f] = clean(o[f] + x); };
+    const seen = (c, date) => { c.count++; if (date > c.last) c.last = date; };
+    state.people.forEach(p => { Object.assign(get(p.name), { phone: p.phone, note: p.note, due: p.due, dueText: p.dueText }); });
     rows.forEach(t => {
       if (!nameKey(t.customer)) return;
-      const c = get(t.customer), f = t.side === 'buy' ? 'bought' : 'sold';
-      c[f] = clean(c[f] + t.total);
-      c.cur[t.cur][f] = clean(c.cur[t.cur][f] + t.amount);
-      c.profit = clean(c.profit + (t.profit || 0));
-      c.count++;
-      if (t.date > c.last) c.last = t.date;
+      const c = get(t.customer), buy = t.side === 'buy', f = buy ? 'bought' : 'sold';
+      add(c.cur.IRT, f, t.total);
+      add(c.cur[t.cur], f, t.amount);
+      if (t.settled) {
+        add(c.cur.IRT, buy ? 'paid' : 'received', t.total);
+        add(c.cur[t.cur], buy ? 'received' : 'paid', t.amount);
+      }
+      add(c, 'profit', t.profit || 0);
+      seen(c, t.date);
     });
     state.receipts.forEach(r => {
       if (!nameKey(r.customer)) return;
-      const c = get(r.customer), f = r.dir === 'in' ? 'received' : 'paid';
-      const box = r.cur === 'IRT' ? c : c.cur[r.cur];
-      box[f] = clean(box[f] + r.amount);
-      c.count++;
-      if (r.date > c.last) c.last = r.date;
+      const c = get(r.customer);
+      add(c.cur[r.cur], r.dir === 'in' ? 'received' : 'paid', r.amount);
+      seen(c, r.date);
     });
     const list = Array.from(map.values());
-    list.forEach(c => {
-      c.balance = clean(c.sold - c.bought - c.received + c.paid);
-      CUR_IDS.forEach(id => {
-        const x = c.cur[id];
-        x.balance = clean((x.bought - x.received) - (x.sold - x.paid));
-      });
-    });
+    list.forEach(c => ALL_IDS.forEach(id => {
+      // Toman goes the other way: selling currency to someone makes them owe toman.
+      const x = c.cur[id], traded = id === 'IRT' ? x.sold - x.bought : x.bought - x.sold;
+      x.balance = clean(traded - x.received + x.paid);
+    }));
     return list;
   }
 
-  function daily(rows, from, to) {
+  /* What is physically in a box: its book quantity, less what customers still owe,
+     plus what I still have to hand over. */
+  function inHand(c, people) {
+    const out = {};
+    ALL_IDS.forEach(id => { out[id] = clean(people.reduce((a, p) => a - p.cur[id].balance, c.cash[id].qty)); });
+    return out;
+  }
+
+  // Everything in toman, at today's rate where the user gave one, else at average cost.
+  function capital(state, c) {
+    return clean(CUR_IDS.reduce((a, id) => a + c.cash[id].qty * (state.rates[id] || c.cash[id].avg), c.cash.IRT.qty));
+  }
+
+  function daily(c, from, to) {
     const map = new Map();
-    rows.forEach(t => {
-      if (t.date < from || t.date > to) return;
-      if (!map.has(t.date)) map.set(t.date, { date: t.date, count: 0, buy: 0, sell: 0, profit: 0 });
-      const d = map.get(t.date);
+    const day = date => {
+      if (!map.has(date)) map.set(date, { date, count: 0, buy: 0, sell: 0, profit: 0, expense: 0, net: 0 });
+      return map.get(date);
+    };
+    const within = x => x.date >= from && x.date <= to;
+    c.rows.filter(within).forEach(t => {
+      const d = day(t.date);
       d.count++;
       d[t.side] = clean(d[t.side] + t.total);
       d.profit = clean(d.profit + (t.profit || 0));
     });
+    c.moves.filter(m => m.dir === 'expense' && within(m)).forEach(m => { const d = day(m.date); d.expense = clean(d.expense + m.cost); });
+    map.forEach(d => { d.net = clean(d.profit - d.expense); });
     return Array.from(map.values()).sort((a, b) => (a.date < b.date ? -1 : 1));
   }
 
-  /* ---------- backup files: everything is checked, nothing is trusted ---------- */
+  /* ---------- saved data and backup files: everything is checked, nothing is trusted ---------- */
 
+  // Reads version 1 (no moves, people or rates) and version 2, and always gives version 2.
   function readBackup(data) {
     const fail = msg => { throw new Error(msg); };
-    if (!data || typeof data !== 'object' || data.v !== 1 || !Array.isArray(data.trades) || !Array.isArray(data.receipts)) fail('این فایل، پشتیبان این برنامه نیست.');
-    const num = (x, min) => (typeof x === 'number' && isFinite(x) && x >= min ? x : fail('در فایل پشتیبان عدد نادرست هست.'));
-    const pos = x => (num(x, 0) > 0 ? x : fail('در فایل پشتیبان مقدار صفر هست.'));
-    const date = x => (isIso(x) ? x : fail('در فایل پشتیبان تاریخ نادرست هست.'));
-    const pick = (x, list) => (list.includes(x) ? x : fail('در فایل پشتیبان نوع نادرست هست.'));
+    if (!data || typeof data !== 'object' || ![1, 2].includes(data.v) || !Array.isArray(data.trades) || !Array.isArray(data.receipts)) fail('این فایل، پشتیبان این برنامه نیست.');
+    const bad = () => fail('در فایل پشتیبان داده نادرست هست.');
+    const num = x => (typeof x === 'number' && isFinite(x) && x >= 0 ? x : bad());
+    const pos = x => (num(x) > 0 ? x : bad());
+    const date = x => (isIso(x) ? x : bad());
+    const pick = (x, list) => (list.includes(x) ? x : bad());
     const text = (x, n) => String(x == null ? '' : x).slice(0, n);
-    const s = emptyState();
-    const o = data.opening || {};
+    const list = x => (x === undefined ? [] : Array.isArray(x) ? x : bad());
+    const s = emptyState(), o = data.opening || {}, r = data.rates || {};
     s.opening.IRT = typeof o.IRT === 'number' && isFinite(o.IRT) ? o.IRT : 0;
-    CUR_IDS.forEach(id => { if (o[id]) s.opening[id] = { qty: num(o[id].qty, 0), rate: num(o[id].rate, 0) }; });
-    const base = x => ({ n: ++s.seq, date: date(x.date), customer: cleanName(text(x.customer, 80)), ref: toLatinDigits(text(x.ref, 4)).replace(/\D/g, ''), note: text(x.note, 200) });
-    const byN = (a, b) => (a.n || 0) - (b.n || 0);
-    data.trades.slice().sort(byN).forEach(x => s.trades.push(Object.assign(base(x), { side: pick(x.side, ['buy', 'sell']), cur: pick(x.cur, CUR_IDS), amount: pos(x.amount), rate: pos(x.rate) })));
-    data.receipts.slice().sort(byN).forEach(x => s.receipts.push(Object.assign(base(x), { dir: pick(x.dir, ['in', 'out']), cur: pick(x.cur, CUR_IDS.concat('IRT')), amount: pos(x.amount) })));
+    CUR_IDS.forEach(id => {
+      if (o[id]) s.opening[id] = { qty: num(o[id].qty), rate: num(o[id].rate) };
+      if (r[id] !== undefined) s.rates[id] = num(r[id]);
+    });
+    const used = new Set();
+    const read = (from, to, more) => from.forEach(x => {
+      if (!x || typeof x !== 'object') bad();
+      // n is the order in which entries were made, shared by all three lists.
+      const n = Number.isInteger(x.n) && x.n > 0 ? x.n : bad();
+      if (used.has(n)) bad();
+      used.add(n);
+      s.seq = Math.max(s.seq, n);
+      to.push(Object.assign({ n, date: date(x.date), note: text(x.note, 200), amount: pos(x.amount) }, more(x)));
+    });
+    const party = x => ({ customer: cleanName(text(x.customer, 80)), ref: toLatinDigits(text(x.ref, 4)).replace(/\D/g, '') });
+    read(data.trades, s.trades, x => Object.assign(party(x), { side: pick(x.side, ['buy', 'sell']), cur: pick(x.cur, CUR_IDS), rate: pos(x.rate), settled: x.settled === true }));
+    read(data.receipts, s.receipts, x => Object.assign(party(x), { dir: pick(x.dir, ['in', 'out']), cur: pick(x.cur, ALL_IDS) }));
+    read(list(data.moves), s.moves, x => ({ dir: pick(x.dir, ['in', 'out', 'expense']), cur: pick(x.cur, ALL_IDS) }));
+    const keys = new Set();
+    list(data.people).forEach(p => {
+      if (!p || typeof p !== 'object') bad();
+      const name = cleanName(text(p.name, 80)), k = nameKey(name);
+      if (!k || keys.has(k)) return;
+      keys.add(k);
+      s.people.push({ name, phone: text(p.phone, 30), note: text(p.note, 500), due: p.due ? date(p.due) : '', dueText: text(p.dueText, 200) });
+    });
     return s;
+  }
+
+  // Saves a customer's details. A new name is carried into all their entries.
+  function savePerson(state, oldName, person) {
+    const from = nameKey(oldName), to = nameKey(person.name);
+    state.people = state.people.filter(p => nameKey(p.name) !== from && nameKey(p.name) !== to);
+    state.people.push(person);
+    if (from) state.trades.concat(state.receipts).forEach(x => { if (nameKey(x.customer) === from) x.customer = person.name; });
+    return state;
   }
 
   // A leading =, +, - or @ would run as a formula when the file is opened in Excel.
@@ -199,5 +299,5 @@
   }
   const toCsv = table => '\ufeff' + table.map(r => r.map(csvCell).join(',')).join('\r\n');
 
-  root.Ledger = { CURRENCIES, CUR_IDS, MONTHS, emptyState, toLatinDigits, parseNum, cleanName, nameKey, isIso, addDays, toJalali, fromJalali, monthLength, today, inOrder, compute, customers, daily, readBackup, toCsv };
+  root.Ledger = { CURRENCIES, CUR_IDS, ALL_IDS, CALENDARS, emptyState, toLatinDigits, parseNum, guessNumber, cleanName, nameKey, intlPhone, isIso, addDays, toJalali, fromJalali, today, inOrder, compute, customers, inHand, capital, daily, readBackup, savePerson, toCsv };
 })(typeof window !== 'undefined' ? window : globalThis);
