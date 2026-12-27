@@ -181,7 +181,9 @@
         if (!trade) {
           let cost = 0;
           if (x.dir === 'expense') {
-            if (c.avg > 0) cost = clean(x.amount * c.avg); else missing++;
+            // At average cost, else at today's rate, like a gain made in a currency.
+            const value = c.avg || state.rates[x.cur] || 0;
+            if (value) cost = clean(x.amount * value); else if (!unpriced.includes(x.cur)) unpriced.push(x.cur);
             expense = clean(expense + cost);
           }
           const row = Object.assign({}, x, { cost });
@@ -305,6 +307,21 @@
     state.moves.forEach(m => put(m.place, m.cur, m.dir === 'in' ? m.amount : -m.amount));
     // Named cities by name, the rest last.
     return Array.from(cities.values()).sort((a, b) => !a.key - !b.key || (a.key < b.key ? -1 : 1));
+  }
+
+  /* Expenses from one day to another: in toman, by currency, by day and by what they were for
+     (the note, so that the same words in another spelling count together). */
+  function expenses(c, from, to) {
+    const list = c.moves.filter(m => m.dir === 'expense' && m.date >= from && m.date <= to), sum = {}, days = {}, kinds = new Map();
+    const add = (o, m) => { o[m.cur] = clean((o[m.cur] || 0) + m.amount); };
+    list.forEach(m => {
+      const k = nameKey(m.note);
+      if (!kinds.has(k)) kinds.set(k, { key: k, name: cleanName(m.note), cost: 0, count: 0, sum: {} });
+      const x = kinds.get(k);
+      x.count++; x.cost = clean(x.cost + m.cost);
+      add(x.sum, m); add(sum, m); add(days[m.date] = days[m.date] || {}, m);
+    });
+    return { list, sum, days, cost: clean(list.reduce((a, m) => a + m.cost, 0)), kinds: Array.from(kinds.values()).sort((a, b) => b.cost - a.cost || b.count - a.count) };
   }
 
   // Gains made in the currencies themselves, from one day to another.
@@ -431,5 +448,5 @@
   }
   const toCsv = table => '\ufeff' + table.map(r => r.map(csvCell).join(',')).join('\r\n');
 
-  root.Ledger = { CURRENCIES, CUR_IDS, ALL_IDS, CALENDARS, emptyState, toLatinDigits, parseNum, guessNumber, cleanName, nameKey, intlPhone, isIso, addDays, toJalali, fromJalali, today, inOrder, compute, customers, inHand, byCity, gains, capital, daily, readBackup, savePerson, addPeople, setDebt, toCsv };
+  root.Ledger = { CURRENCIES, CUR_IDS, ALL_IDS, CALENDARS, emptyState, toLatinDigits, parseNum, guessNumber, cleanName, nameKey, intlPhone, isIso, addDays, toJalali, fromJalali, today, inOrder, compute, customers, inHand, byCity, gains, expenses, capital, daily, readBackup, savePerson, addPeople, setDebt, toCsv };
 })(typeof window !== 'undefined' ? window : globalThis);

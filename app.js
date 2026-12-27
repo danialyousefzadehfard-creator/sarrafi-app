@@ -119,10 +119,11 @@
   const MOVES = { in: 'واریز', out: 'برداشت', expense: 'هزینه' };
   const moveRow = m => row('move', m, m.dir, T(MOVES[m.dir]), esc(m.note || T(MOVES[m.dir])), dayName(m.date) + (m.place ? ' · ' + esc(m.place) : ''), num(m.amount), `<span>${cur(m.cur)}</span>`);
 
-  function byDay(items, make) {
+  // total: what to write beside a day's date, if anything.
+  function byDay(items, make, total) {
     let html = '', day = '';
     items.slice(0, limit).forEach(x => {
-      if (x.date !== day) { html += (day ? '</ul>' : '') + `<div class="day">${dayName(x.date)}</div><ul class="list">`; day = x.date; }
+      if (x.date !== day) { html += (day ? '</ul>' : '') + `<div class="day"><span>${dayName(x.date)}</span>${total ? `<b>${total(x.date)}</b>` : ''}</div><ul class="list">`; day = x.date; }
       html += make(x);
     });
     html += day ? '</ul>' : '';
@@ -160,6 +161,8 @@
     if (!shown.some(c => c.key)) return '';
     return `<section class="card cities"><header><h2>${T('در دست، شهر به شهر')}</h2></header><div class="scroll"><table><thead><tr><th>${T('ارز')}</th>${shown.map(c => `<th>${esc(c.name) || T('بدون شهر')}</th>`).join('')}</tr></thead><tbody>${ids.map(id => `<tr><td>${cur(id)}</td>${shown.map(c => `<td>${num(c.cur[id] || 0, c.cur[id] < 0 ? 'bad' : c.cur[id] ? '' : 'muted')}</td>`).join('')}</tr>`).join('')}</tbody></table></div></section>`;
   }
+  const sums = (o, none) => L.ALL_IDS.filter(id => o[id]).map(id => money(o[id], id)).join(' · ') || none || money(0);
+  const spend = () => btn('new', T('ثبت هزینه'), { cls: 'primary', icon: 'plus', attrs: 'data-kind="expense"' });
   // Gains in the currencies themselves, as one more line of a green card.
   function gainLine(c, from, to) {
     const g = L.gains(c, from, to), ids = L.CUR_IDS.filter(id => g[id]);
@@ -184,13 +187,14 @@
       if (c.missing) html += `<p class="notice">${T('{0} مورد بدون نرخ خرید است و سودش حساب نشده. نرخ خرید اولیه را در تنظیمات بنویسید.', fmt(c.missing))}</p>`;
       const priceless = L.CUR_IDS.filter(id => c.cash[id].old && !c.cash[id].avg && !state.rates[id]);
       if (priceless.length) html += `<div class="notice line"><span>${T('نرخ امروز {0} را بنویسید تا طلب و بدهی قبلی آن در کل سرمایه حساب شود.', priceless.map(cur).join(lang === 'tr' ? ', ' : '، '))}</span>${btn('rates', T('نرخ امروز'))}</div>`;
-      if (c.unpriced.length) html += `<div class="notice line"><span>${T('نرخ امروز {0} را بنویسید تا سود آن به تومان هم حساب شود.', c.unpriced.map(cur).join(lang === 'tr' ? ', ' : '، '))}</span>${btn('rates', T('نرخ امروز'))}</div>`;
+      if (c.unpriced.length) html += `<div class="notice line"><span>${T('نرخ امروز {0} را بنویسید تا سود و هزینه آن به تومان هم حساب شود.', c.unpriced.map(cur).join(lang === 'tr' ? ', ' : '، '))}</span>${btn('rates', T('نرخ امروز'))}</div>`;
       const last = pref(BACKUP), account = S.status();
       if (!account.on && state.trades.length) html += `<div class="notice line"><span>${T('برای داشتن همین داده‌ها روی گوشی و کامپیوتر، وارد حساب شوید.')}</span><a class="btn" href="#/settings">${T('ورود')}</a></div>`;
       else if (account.phase === 'signin') html += `<div class="notice line"><span>${T('همگام‌سازی متوقف است؛ دوباره وارد حساب شوید. داده‌های این دستگاه سر جایش است.')}</span><a class="btn" href="#/settings">${T('ورود')}</a></div>`;
       if (!account.on && state.trades.length + state.receipts.length + state.moves.length >= 10 && !(L.isIso(last) && last >= L.addDays(now, -7))) html += `<div class="notice line"><span>${T('یک هفته است پشتیبان نگرفته‌اید.')}</span>${btn('backup', T('گرفتن پشتیبان'))}</div>`;
       const due = people.filter(x => x.due && x.due <= now).sort((a, b) => (a.due < b.due ? -1 : 1));
       if (due.length) html += `<section class="card"><header><h2>${T('پیگیری‌های امروز')}</h2></header><ul class="list">${due.map(personRow).join('')}</ul></section>`;
+      html += `<section class="card spend"><a href="#/expenses"><span class="muted small">${T('هزینه امروز')}</span><b>${sums(L.expenses(c, now, now).sum)}</b></a>${spend()}</section>`;
       html += `<section class="boxes" aria-label="${T('صندوق‌ها')}">${L.ALL_IDS.map(id => boxCard(id, d)).join('')}</section>${cityTable()}`;
       const recent = newest(c.rows).slice(0, 5);
       html += `<div class="stack two">${chart(c, now)}<section class="card"><header><h2>${T('آخرین معاملات')}</h2><a href="#/trades">${T('همه')}</a></header>${recent.length ? `<ul class="list">${recent.map(t => tradeRow(t)).join('')}</ul>` : `<p class="muted">${T('هنوز معامله‌ای نیست.')}</p>`}</section></div></div>`;
@@ -214,6 +218,17 @@
         <dl><div><dt>${T('سود معاملات')}</dt><dd>${num(d.c.profit)}</dd></div><div><dt>${T('هزینه‌ها')}</dt><dd>${num(d.c.expense)}</dd></div><div><dt>${T('سود خالص کل')}</dt><dd>${num(d.c.net)}</dd></div></dl></section>
         <section class="boxes">${L.ALL_IDS.map(id => boxCard(id, d)).join('')}</section>${cityTable()}
         <p class="muted small">${T('عدد بزرگ، موجودی حسابی است. «در دست» یعنی چیزی که واقعاً در صندوق هست، بعد از کم کردن طلب شما از مشتری‌ها و اضافه کردن بدهی‌تان به آن‌ها.')}</p></div>`;
+    },
+
+    expenses() {
+      if (!month) { const p = cal().parts(L.today()); month = { y: p.y, m: p.m }; }
+      const { y, m } = month, now = L.today(), c = L.compute(state), e = L.expenses(c, cal().from(y, m, 1), cal().from(y, m, cal().length(y, m)));
+      return head(T('هزینه‌ها'), btn('month', T('ماه قبل'), { attrs: 'data-by="-1"' }) + btn('month', T('ماه بعد'), { attrs: 'data-by="1"' }) + spend()) +
+        `<div class="stack"><section class="hero"><div><div class="label">${T('هزینه')} ${cal().months[m - 1]} ${plain.format(y)}</div><div class="big wrap">${sums(e.sum)}</div></div>
+        <dl><div><dt>${T('هزینه امروز')}</dt><dd>${sums(L.expenses(c, now, now).sum)}</dd></div><div><dt>${T('جمع ماه به تومان')}</dt><dd>${num(e.cost)}</dd></div></dl></section>` +
+        (c.unpriced.length ? `<div class="notice line"><span>${T('نرخ امروز {0} را بنویسید تا سود و هزینه آن به تومان هم حساب شود.', c.unpriced.map(cur).join(lang === 'tr' ? ', ' : '، '))}</span>${btn('rates', T('نرخ امروز'))}</div>` : '') +
+        (e.list.length ? `<section class="card"><header><h2>${T('کجا خرج شد')}</h2></header><ul class="list">${e.kinds.map(k => `<li class="row flat2 kind"><span class="main"><b>${esc(k.name) || T('بدون توضیح')}</b><span>${T('{0} بار', fmt(k.count))}</span></span><span class="side"><b>${sums(k.sum)}</b></span></li>`).join('')}</ul></section>
+        <section class="card">${byDay(newest(e.list), moveRow, d => sums(e.days[d]))}</section>` : `<div class="card empty"><p>${T('در این ماه هزینه‌ای نیست.')}</p></div>`) + '</div>';
     },
 
     box(id) {
@@ -271,7 +286,7 @@
 
     more() {
       const link = (to, title, text) => `<li><a class="row flat2" href="#/${to}"><span class="main"><b>${title}</b><span>${text}</span></span></a></li>`;
-      return head(T('بیشتر')) + `<div class="card"><ul class="list">${link('boxes', T('صندوق‌ها'), T('موجودی هر ارز، گردش و هزینه‌ها'))}${link('receipts', T('فیش‌ها'), T('دریافت و پرداخت مشتری‌ها'))}${link('reports', T('گزارش ماه'), T('سود و هزینه هر روز'))}${link('settings', T('تنظیمات و پشتیبان'), T('زبان، ظاهر، موجودی اول، پشتیبان'))}</ul></div>`;
+      return head(T('بیشتر')) + `<div class="card"><ul class="list">${link('boxes', T('صندوق‌ها'), T('موجودی هر ارز، گردش و هزینه‌ها'))}${link('expenses', T('هزینه‌ها'), T('خرج هر روز و جمع هر ماه'))}${link('receipts', T('فیش‌ها'), T('دریافت و پرداخت مشتری‌ها'))}${link('reports', T('گزارش ماه'), T('سود و هزینه هر روز'))}${link('settings', T('تنظیمات و پشتیبان'), T('زبان، ظاهر، موجودی اول، پشتیبان'))}</ul></div>`;
     },
 
     settings() {
@@ -379,7 +394,7 @@
   /* ---------- rendering ---------- */
 
   // Which navigation item is lit for pages that have none of their own on a phone.
-  const UNDER = { receipts: 'more', boxes: 'more', reports: 'more', settings: 'more' };
+  const UNDER = { expenses: 'more', receipts: 'more', boxes: 'more', reports: 'more', settings: 'more' };
 
   function currentPage() {
     const path = location.hash.replace(/^#\/?/, ''), at = path.indexOf('/'), name = at < 0 ? path || 'home' : path.slice(0, at);
@@ -448,7 +463,7 @@
     dialog.scrollTop = 0;
   }
 
-  const kinds = () => ({ trade: T('معامله'), swap: T('تبدیل'), receipt: T('فیش'), move: T('صندوق'), old: T('مانده قبلی') });
+  const kinds = () => ({ trade: T('معامله'), swap: T('تبدیل'), receipt: T('فیش'), expense: T('هزینه'), move: T('صندوق'), old: T('مانده قبلی') });
 
   /* What was open with a customer before this ledger. With a customer and a currency that
      already have one, it opens that one for editing. */
@@ -558,9 +573,26 @@
     if (commit(next)) { dialog.close(); render(true); toast(T('ذخیره شد')); }
   }
 
+  /* An expense is a move out of a box. The buttons write what it was for: words used before
+     come first, most used at the front. */
+  function openExpense(item) {
+    const past = L.expenses(L.compute(state), '0000', '9999'), last = newest(past.list)[0];
+    const x = item || { date: L.today(), cur: last ? last.cur : 'IRT', note: '' }, seen = new Map();
+    past.kinds.filter(k => k.key).sort((a, b) => b.count - a.count).map(k => k.name).concat([T('غذا'), T('کرایه و بنزین'), T('خرید خانه'), T('اجاره'), T('قبض و اینترنت'), T('حقوق'), T('کارمزد بانک')]).forEach(n => { if (!seen.has(L.nameKey(n))) seen.set(L.nameKey(n), n); });
+    show(`<form novalidate data-kind="move" data-n="${item ? item.n : ''}" data-new="${item ? '' : newN()}">${titleBar(item ? T('ویرایش {0}', T('هزینه')) : T('ثبت تازه'))}${item ? '' : seg('kind', Object.entries(kinds()), 'expense', 'tabs')}<input type="hidden" name="dir" value="expense">
+      ${field(T('مبلغ'), 'amount', exact(x.amount), N)}${seg('cur', L.ALL_IDS.map(id => [id, cur(id)]), x.cur, 'grid')}
+      ${field(T('بابت'), 'note', x.note, 'maxlength="200"')}<div class="chips">${Array.from(seen.values()).slice(0, 8).map(n => `<button type="button" class="btn" data-act="fill">${esc(n)}</button>`).join('')}</div>
+      <div id="where">${city(T('شهر (اختیاری)'), 'place', x.place)}${places()}</div>
+      ${dateFields(x.date, T('تاریخ'))}<p class="error" role="alert"></p>
+      <div class="actions"><button class="btn primary">${T('ذخیره')}</button>${item ? btn('delete', T('حذف'), { cls: 'danger', attrs: `data-kind="move" data-n="${item.n}"` }) : ''}</div></form>`);
+    showWhere();
+    if (!item) dialog.querySelector('[name=amount]').focus();
+  }
+
   function openForm(kind, item, preset) {
     if (kind === 'old') { openOld(preset); return; }
     if (kind === 'swap' || (item && ['swap', 'deal'].includes(item.side))) { openSwap(item, preset); return; }
+    if (kind === 'expense' || (item && item.dir === 'expense')) { openExpense(item); return; }
     const NAMES = kinds();
     const x = item || Object.assign({ date: L.today(), side: 'buy', dir: 'in', cur: kind === 'trade' ? 'USD' : 'IRT', customer: '' }, preset);
     if (!item && kind === 'move' && !(preset && preset.dir)) x.dir = 'expense';
@@ -777,6 +809,7 @@
       toast(T('حذف شد'), T('برگردان'), () => { if (commit(L.setDebt(copy(), name, id, was))) render(true); });
     },
     rates: openRates,
+    fill: b => { dialog.querySelector('[name=note]').value = b.textContent; },
     close: () => dialog.close(),
     delete: b => {
       const next = copy(), k = LISTS[b.dataset.kind], gone = next[k].find(x => x.n === +b.dataset.n);

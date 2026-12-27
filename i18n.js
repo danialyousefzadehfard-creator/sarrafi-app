@@ -44,7 +44,10 @@ window.TR = {
   // deals with a customer and a partner, and cities
   '{0} گرفتم': '{0} aldım', 'با مشتری و همکار': 'Müşteri ve ortak', 'فقط یک طرف': 'Tek taraf', 'از مشتری می‌گیرم': 'Müşteriden alıyorum', 'به مشتری می‌دهم': 'Müşteriye veriyorum', 'از همکار می‌گیرم': 'Ortaktan alıyorum', 'به همکار می‌دهم': 'Ortağa veriyorum',
   'در برابر': 'Karşılığı', 'عددها را چطور می‌نویسم': 'Nasıl yazıyorum', 'مبلغ کل': 'Toplam tutar', 'نرخ هر واحد': 'Birim kuru', 'همکار (اختیاری)': 'Ortak (isteğe bağlı)', 'تسویه با مشتری': 'Müşteri kapandı', 'تسویه با همکار': 'Ortak kapandı',
-  'مقدار و هر دو مبلغ را با عدد بیشتر از صفر بنویسید.': 'Miktarı ve iki tutarı da sıfırdan büyük yazın.', 'سود به تومان': 'Toman olarak kâr', 'سود ارزی این ماه': 'Bu ayın döviz kârı', 'نرخ امروز {0} را بنویسید تا سود آن به تومان هم حساب شود.': '{0} için bugünün kurunu yazın, kârı toman olarak da hesaplansın.',
+  'مقدار و هر دو مبلغ را با عدد بیشتر از صفر بنویسید.': 'Miktarı ve iki tutarı da sıfırdan büyük yazın.', 'سود به تومان': 'Toman olarak kâr', 'سود ارزی این ماه': 'Bu ayın döviz kârı', 'نرخ امروز {0} را بنویسید تا سود و هزینه آن به تومان هم حساب شود.': '{0} için bugünün kurunu yazın, kârı ve gideri toman olarak da hesaplansın.',
+  // expenses
+  'ثبت هزینه': 'Gider yaz', 'هزینه امروز': 'Bugünkü gider', 'جمع ماه به تومان': 'Ay toplamı (toman)', 'کجا خرج شد': 'Nereye harcandı', 'بدون توضیح': 'Açıklamasız', '{0} بار': '{0} kez', 'در این ماه هزینه‌ای نیست.': 'Bu ay gider yok.', 'خرج هر روز و جمع هر ماه': 'Günlük harcamalar ve aylık toplam',
+  'غذا': 'Yemek', 'کرایه و بنزین': 'Yol ve yakıt', 'خرید خانه': 'Ev alışverişi', 'قبض و اینترنت': 'Fatura ve internet', 'حقوق': 'Maaş',
   'شهر': 'Şehir', 'شهر (اختیاری)': 'Şehir (isteğe bağlı)', 'شهر {0} (اختیاری)': '{0} şehri', 'بدون شهر': 'Şehirsiz', 'در دست، شهر به شهر': 'Eldeki, şehir şehir', 'تبریز': 'Tebriz', 'استانبول': 'İstanbul',
   // account and sync
   'حساب و همگام‌سازی': 'Hesap ve eşitleme', 'ورود': 'Giriş yap', 'ساخت حساب تازه': 'Yeni hesap aç', 'خروج از حساب': 'Hesaptan çık', 'خروج': 'Çık', 'تغییر رمز': 'Şifreyi değiştir', 'ایمیل': 'E-posta', 'رمز (حداقل ۸ حرف)': 'Şifre (en az 8 karakter)', 'رمز تازه (حداقل ۸ حرف)': 'Yeni şifre (en az 8 karakter)',
