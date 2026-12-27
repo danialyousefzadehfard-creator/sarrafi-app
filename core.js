@@ -9,7 +9,9 @@
     { id: 'EUR', name: 'یورو', sign: '€' },
     { id: 'AED', name: 'درهم', sign: 'د.إ' },
     { id: 'TRY', name: 'لیر', sign: '₺' },
-    { id: 'CNY', name: 'یوان', sign: '¥' }
+    { id: 'CNY', name: 'یوان', sign: '¥' },
+    // unit: how an amount reads; label: the name where a bare number stands beside it.
+    { id: 'GOLD', name: 'طلا', sign: 'Au', unit: 'گرم طلا', label: 'طلا (گرم)' }
   ];
   const CUR_IDS = CURRENCIES.map(c => c.id), ALL_IDS = ['IRT'].concat(CUR_IDS);
   const DAY = 86400000;

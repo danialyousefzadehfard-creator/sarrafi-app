@@ -13,8 +13,8 @@
   const get = key => JSON.parse(localStorage.getItem(key) || 'null');
   const put = (key, value) => localStorage.setItem(key, JSON.stringify(value));
   // uid: whose data this is ('' = no account). pending: path -> number of the change. cursor: last rev fetched.
-  // v goes up when entries get a new field: an older version left it out, so all is fetched again.
-  const V = 5;
+  // v goes up when entries get a new field or currency: an older version left it out, so all is fetched again.
+  const V = 6;
   const meta = () => { const m = get(META) || { uid: '', cursor: 0, count: 0, pending: {} }; if (m.v !== V) { m.v = V; m.cursor = 0; } return m; };
   const fail = code => Object.assign(new Error(code), { code });
 

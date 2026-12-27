@@ -20,7 +20,7 @@ Rules
 - A money rule changes only in `core.js`, with a test. Profit = amount x (sale rate - moving average cost), on sales only.
 - Customer balance = sold - bought - received + paid; positive means the customer owes the user.
 - Saved data has `v: 2`; `readBackup` also reads version 1. If the shape changes, raise `v` and keep reading the old ones.
-- New currency: one line in `CURRENCIES` (core.js) and its name in i18n.js. Its cash box and forms follow.
+- New currency: one line in `CURRENCIES` (core.js) and its name in i18n.js. Its cash box and forms follow. Also raise `V` in sync.js. Gold is one of them, counted in grams (`unit`, `label`).
 - Each box has a book quantity (trades and moves) and an in-hand one (`inHand`: book less what customers owe). Moves never change the average cost; expenses lower net profit.
 - A trade with `settled` counts as received and paid at once, so it leaves no customer balance.
 - `people[].debts` holds what was open before this ledger, by currency (positive: the customer owes the user). It counts in balances, boxes and capital, never in average cost or profit.

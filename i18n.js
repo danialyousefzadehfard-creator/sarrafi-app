@@ -45,6 +45,8 @@ window.TR = {
   '{0} گرفتم': '{0} aldım', 'با مشتری و همکار': 'Müşteri ve ortak', 'فقط یک طرف': 'Tek taraf', 'از مشتری می‌گیرم': 'Müşteriden alıyorum', 'به مشتری می‌دهم': 'Müşteriye veriyorum', 'از همکار می‌گیرم': 'Ortaktan alıyorum', 'به همکار می‌دهم': 'Ortağa veriyorum',
   'در برابر': 'Karşılığı', 'عددها را چطور می‌نویسم': 'Nasıl yazıyorum', 'مبلغ کل': 'Toplam tutar', 'نرخ هر واحد': 'Birim kuru', 'همکار (اختیاری)': 'Ortak (isteğe bağlı)', 'تسویه با مشتری': 'Müşteri kapandı', 'تسویه با همکار': 'Ortak kapandı',
   'مقدار و هر دو مبلغ را با عدد بیشتر از صفر بنویسید.': 'Miktarı ve iki tutarı da sıfırdan büyük yazın.', 'سود به تومان': 'Toman olarak kâr', 'سود ارزی این ماه': 'Bu ayın döviz kârı', 'نرخ امروز {0} را بنویسید تا سود و هزینه آن به تومان هم حساب شود.': '{0} için bugünün kurunu yazın, kârı ve gideri toman olarak da hesaplansın.',
+  // gold
+  'طلا': 'Altın', 'گرم طلا': 'gram altın', 'طلا (گرم)': 'Altın (gram)', 'یک گرم طلا (تومان)': '1 gram altın (toman)',
   // expenses
   'خرج شخصی فقط شمرده می‌شود و از صندوق و سود کم نمی‌شود. خرج کار از هر دو کم می‌شود.': 'Kişisel gider yalnızca sayılır, kasadan ve kârdan düşmez. İş gideri ikisinden de düşer.',
   'خرج کار': 'İş gideri', 'خرج شخصی': 'Kişisel gider', 'شخصی': 'Kişisel', 'کار': 'İş',
