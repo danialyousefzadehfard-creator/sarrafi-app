@@ -96,7 +96,14 @@
   const row = (kind, x, tag, label, title, sub, side, under) => `<li><button type="button" class="row" data-act="edit" data-kind="${kind}" data-n="${x.n}">
     <span class="tag ${tag}">${label}</span><span class="main"><b>${title}</b><span>${sub}</span></span><span class="side"><b>${side}</b>${under}</span></button></li>`;
 
+  const way = (a, b) => `${a} ${lang === 'tr' ? '→' : '←'} ${b}`;
+  function swapRow(t) {
+    const places = t.place || t.place2 ? way(esc(t.place || '…'), esc(t.place2 || '…')) + ' · ' : '';
+    const under = t.profit === null ? `<span class="bad no-print">${T('نرخ اولیه؟')}</span>` : t.profit ? `<span class="no-print ${tone(t.profit)}">${T('سود')} ${num(t.profit)}</span>` : `<span>${T('گرفتم')}</span>`;
+    return row('trade', t, 'swap', T('تبدیل'), T('{0} دادم', money(t.amount, t.cur)), places + esc(t.customer || T('بدون نام')), money(t.amount2, t.cur2), under);
+  }
   function tradeRow(t) {
+    if (t.side === 'swap') return swapRow(t);
     const p = t.side === 'buy' ? `<span>${T('تومان')}</span>` : t.profit === null ? `<span class="bad no-print">${T('نرخ اولیه؟')}</span>` : `<span class="no-print ${tone(t.profit)}">${T('سود')} ${num(t.profit)}</span>`;
     return row('trade', t, t.side, t.side === 'buy' ? T('خرید') : T('فروش'), money(t.amount, t.cur), `${T('نرخ')} ${num(t.rate)} · ${esc(t.customer || T('بدون نام'))}`, num(t.total), p);
   }
@@ -122,7 +129,7 @@
 
   function matches(x) {
     const q = L.nameKey(L.toLatinDigits(filters.q));
-    return !q || L.nameKey(x.customer).includes(q) || (x.ref || '').includes(q) || L.nameKey(x.note).includes(q);
+    return !q || L.nameKey(x.customer).includes(q) || (x.ref || '').includes(q) || L.nameKey(x.note).includes(q) || L.nameKey(x.place).includes(q) || L.nameKey(x.place2).includes(q);
   }
   const options = (list, v) => list.map(([k, n]) => `<option value="${k}" ${k === v ? 'selected' : ''}>${n}</option>`).join('');
   function filterBar(sides, toman) {
@@ -172,8 +179,8 @@
     },
 
     trades() {
-      const rows = newest(L.compute(state).rows).filter(t => (!filters.side || t.side === filters.side) && (!filters.cur || t.cur === filters.cur) && matches(t));
-      return head(T('معاملات'), btn('new', T('معامله تازه'), { cls: 'primary', icon: 'plus' })) + filterBar([['', T('خرید و فروش')], ['buy', T('خرید')], ['sell', T('فروش')]], false) + results(rows, tradeRow, T('معامله‌ای پیدا نشد.'));
+      const rows = newest(L.compute(state).rows).filter(t => (!filters.side || t.side === filters.side) && (!filters.cur || t.cur === filters.cur || t.cur2 === filters.cur) && matches(t));
+      return head(T('معاملات'), btn('new', T('تبدیل ارز'), { attrs: 'data-kind="swap"' }) + btn('new', T('معامله تازه'), { cls: 'primary', icon: 'plus' })) + filterBar([['', T('همه')], ['buy', T('خرید')], ['sell', T('فروش')], ['swap', T('تبدیل')]], false) + results(rows, tradeRow, T('معامله‌ای پیدا نشد.'));
     },
 
     receipts() {
@@ -193,7 +200,7 @@
     box(id) {
       if (!Object.prototype.hasOwnProperty.call(CUR, id)) return pages.boxes();
       const d = data(), b = d.c.cash[id], log = d.c.log[id].slice().reverse();
-      const what = e => (e.kind === 'move' ? [e.item.dir, T(MOVES[e.item.dir]), esc(e.item.note || T(MOVES[e.item.dir]))] : [e.item.side, e.item.side === 'buy' ? T('خرید') : T('فروش'), `${money(e.item.amount, e.item.cur)}${e.item.customer ? ' · ' + esc(e.item.customer) : ''}`]);
+      const what = e => (e.item.side === 'swap' ? ['swap', T('تبدیل'), way(money(e.item.amount, e.item.cur), money(e.item.amount2, e.item.cur2)) + (e.item.customer ? ' · ' + esc(e.item.customer) : '')] : e.kind === 'move' ? [e.item.dir, T(MOVES[e.item.dir]), esc(e.item.note || T(MOVES[e.item.dir]))] : [e.item.side, e.item.side === 'buy' ? T('خرید') : T('فروش'), `${money(e.item.amount, e.item.cur)}${e.item.customer ? ' · ' + esc(e.item.customer) : ''}`]);
       const make = e => { const [tag, label, title] = what(e); return row(e.kind, e, tag, label, title, `${T('مانده')} ${num(e.after)}`, signed(e.delta), ''); };
       return head(T('صندوق {0}', cur(id)), btn('new', T('واریز، برداشت، هزینه'), { cls: 'primary', icon: 'plus', attrs: `data-kind="move" data-cur="${id}"` })) +
         `<div class="stack"><section class="hero"><div><div class="label">${T('موجودی')}</div><div class="big">${num(b.qty)} <small>${cur(id)}</small></div></div>
@@ -220,7 +227,7 @@
       const tel = L.toLatinDigits(x.phone).replace(/[^\d+]/g, ''), wa = L.intlPhone(x.phone);
       return head(esc(x.name), btn('person', T('ویرایش'), { icon: 'edit', attrs: k }) + btn('share', T('ارسال صورت‌حساب'), { icon: 'share', attrs: k }) + btn('print', T('چاپ'), { icon: 'print' })) +
         `<div class="stack"><section class="hero"><div><div class="label">${T('مانده تومان')} · ${status(b)}</div><div class="big">${num(Math.abs(b))} <small>${T('تومان')}</small></div></div></section>
-        <div class="actions wrap no-print">${tel ? `<a class="btn" href="tel:${tel}">${icon(ICON.phone)}${T('تماس')}</a><a class="btn" href="https://wa.me/${wa}" target="_blank" rel="noopener">${icon(ICON.chat)}${T('واتساپ')}</a>` : ''}${btn('new', T('معامله'), { icon: 'plus', attrs: `data-name="${esc(x.name)}"` })}${btn('new', T('فیش'), { icon: 'plus', attrs: `data-kind="receipt" data-name="${esc(x.name)}"` })}</div>` +
+        <div class="actions wrap no-print">${tel ? `<a class="btn" href="tel:${tel}">${icon(ICON.phone)}${T('تماس')}</a><a class="btn" href="https://wa.me/${wa}" target="_blank" rel="noopener">${icon(ICON.chat)}${T('واتساپ')}</a>` : ''}${btn('new', T('معامله'), { icon: 'plus', attrs: `data-name="${esc(x.name)}"` })}${btn('new', T('تبدیل'), { icon: 'plus', attrs: `data-kind="swap" data-name="${esc(x.name)}"` })}${btn('new', T('فیش'), { icon: 'plus', attrs: `data-kind="receipt" data-name="${esc(x.name)}"` })}</div>` +
         (x.due ? `<div class="notice line no-print"><span><b>${dayName(x.due)}</b> ${esc(x.dueText || T('پیگیری'))}</span>${btn('due-done', T('انجام شد'), { icon: 'check', attrs: k })}</div>` : '') +
         (x.note ? `<p class="card pre no-print">${esc(x.note)}</p>` : '') +
         (open.length ? `<section class="card"><header><h2>${T('مانده‌ها')}</h2></header><ul class="list">${open.map(id => { const y = x.cur[id].balance; return `<li class="row flat"><span class="sign">${CUR[id].sign}</span><span class="main"><b>${money(Math.abs(y), id)}</b><span>${status(y)}</span></span>${btn('new', T('تسویه'), { cls: 'no-print', attrs: `data-kind="receipt" data-name="${esc(x.name)}" data-cur="${id}" data-dir="${y > 0 ? 'in' : 'out'}" data-amount="${Math.abs(y)}"` })}</li>`; }).join('')}</ul></section>` : '') +
@@ -418,7 +425,7 @@
     dialog.scrollTop = 0;
   }
 
-  const kinds = () => ({ trade: T('معامله'), receipt: T('فیش'), move: T('صندوق'), old: T('مانده قبلی') });
+  const kinds = () => ({ trade: T('معامله'), swap: T('تبدیل'), receipt: T('فیش'), move: T('صندوق'), old: T('مانده قبلی') });
 
   /* What was open with a customer before this ledger. With a customer and a currency that
      already have one, it opens that one for editing. */
@@ -448,8 +455,60 @@
     if (commit(L.setDebt(copy(), name, id, amount * +f.get('dir')))) { dialog.close(); render(true); toast(T('ذخیره شد')); }
   }
 
+  /* ---------- swaps: one currency for another, or the same one in another city ---------- */
+
+  function openSwap(item, preset) {
+    const x = item || Object.assign({ date: L.today(), cur: 'USDT', cur2: 'TRY', customer: '' }, preset);
+    const pick = (label, name, v) => `<label class="field"><span>${label}</span><select name="${name}">${options(L.CUR_IDS.map(id => [id, cur(id)]), v)}</select></label>`;
+    const places = [...new Set(state.trades.flatMap(t => [t.place, t.place2]).filter(Boolean))];
+    show(`<form novalidate data-kind="swap" data-n="${item ? item.n : ''}" data-new="${item ? '' : newN()}">${titleBar(item ? T('ویرایش {0}', T('تبدیل')) : T('ثبت تازه'))}${item ? '' : seg('kind', Object.entries(kinds()), 'swap', 'tabs')}
+      <div class="pair">${field(T('می‌دهم'), 'amount', exact(x.amount), N)}${pick(T('ارز'), 'cur', x.cur)}</div>
+      <div class="pair">${field(T('می‌گیرم'), 'amount2', exact(x.amount2), N)}${pick(T('ارز'), 'cur2', x.cur2)}</div>
+      <div class="sum" id="sum"></div>
+      <div class="pair">${field(T('کجا می‌دهم (اختیاری)'), 'place', x.place, 'list="places" maxlength="40"')}${field(T('کجا می‌گیرم (اختیاری)'), 'place2', x.place2, 'list="places" maxlength="40"')}</div>
+      <datalist id="places">${places.map(p => `<option value="${esc(p)}">`).join('')}</datalist>
+      ${field(T('مشتری (اختیاری)'), 'customer', x.customer, 'list="names" maxlength="80"')}
+      ${seg('settled', [['', T('می‌ماند به حساب')], ['1', T('همان‌جا تسویه شد')]], x.settled ? '1' : '')}
+      ${field(T('نرخ تومانی ارزی که می‌دهم (اختیاری)'), 'rate', exact(x.rate), N)}
+      <div class="pair">${field(T('۴ رقم آخر رسید (اختیاری)'), 'ref', digits(x.ref || ''), 'class="n" inputmode="numeric" maxlength="4"')}${field(T('توضیح'), 'note', x.note, 'maxlength="200"')}</div>
+      ${dateFields(x.date, T('تاریخ'))}<p class="error" role="alert"></p>
+      <div class="actions"><button class="btn primary">${T('ذخیره')}</button>${item ? btn('delete', T('حذف'), { cls: 'danger', attrs: `data-kind="trade" data-n="${item.n}"` }) : ''}</div></form>`);
+    previewSwap();
+    if (!item) dialog.querySelector('[name=amount]').focus();
+  }
+
+  function readSwap(form) {
+    const f = new FormData(form), amount = L.parseNum(f.get('amount'), lang), amount2 = L.parseNum(f.get('amount2'), lang), rate = f.get('rate').trim() ? L.parseNum(f.get('rate'), lang) : 0, day = readDate(f);
+    const error = !(amount > 0) || !(amount2 > 0) ? T('مقدار هر دو طرف را با عدد بیشتر از صفر بنویسید.') : !(rate >= 0) ? T('نرخ را با عدد بیشتر از صفر بنویسید.') : !day ? T('این ماه چنین روزی ندارد؛ تاریخ را درست کنید.') : '';
+    return { error, item: { date: day, note: f.get('note').trim(), cur: f.get('cur'), amount, customer: L.cleanName(f.get('customer')), ref: L.toLatinDigits(f.get('ref')).replace(/\D/g, '').slice(0, 4), side: 'swap', rate, settled: f.get('settled') === '1', cur2: f.get('cur2'), amount2, place: L.cleanName(f.get('place')), place2: L.cleanName(f.get('place2')) } };
+  }
+
+  function previewSwap() {
+    const form = dialog.querySelector('form'), { error, item } = readSwap(form), line = (name, value) => `<div><span class="muted">${name}</span><b>${value}</b></div>`;
+    if (error) { $('#sum').innerHTML = line(T('نرخ تبدیل'), '—'); return; }
+    const next = copy(), n = +form.dataset.n || +form.dataset.new;
+    next.trades = next.trades.filter(t => t.n !== n).concat(Object.assign(item, { n }));
+    const c = L.compute(next), t = c.rows.find(x => x.n === n), alike = item.cur === item.cur2, up = item.amount2 >= item.amount;
+    // The dearer currency is the one counted by ones, as people quote it.
+    const one = (a, b, r) => `${money(1, a)} = <span class="num">${exact(r)}</span> ${cur(b)}`;
+    $('#sum').innerHTML = (alike ? line(T('تفاوت'), `${signed(item.amount2 - item.amount)} ${cur(item.cur)}`) : line(T('نرخ تبدیل'), up ? one(item.cur, item.cur2, item.amount2 / item.amount) : one(item.cur2, item.cur, item.amount / item.amount2))) +
+      line(T('سود'), t.profit === null ? T('نرخ خرید معلوم نیست') : !alike && !item.rate ? T('بعد از فروش {0} معلوم می‌شود', cur(item.cur2)) : `${signed(t.profit)} ${T('تومان')}`) +
+      [...new Set([item.cur, item.cur2])].map(id => line(T('صندوق {0} بعد از ثبت', cur(id)), num(c.cash[id].qty, c.cash[id].qty < 0 ? 'bad' : ''))).join('');
+  }
+
+  function saveSwap(form) {
+    const { error, item } = readSwap(form), old = +form.dataset.n, n = old || +form.dataset.new, say = s => { form.querySelector('.error').textContent = s; };
+    say(error);
+    if (error) return;
+    const next = copy(), at = next.trades.findIndex(x => x.n === n);
+    if (old && at < 0) { say(T('این مورد دیگر وجود ندارد.')); return; }
+    if (at >= 0) next.trades[at] = Object.assign(item, { n }); else { next.seq = n; next.trades.push(Object.assign(item, { n })); }
+    if (commit(next)) { dialog.close(); render(true); toast(T('ذخیره شد')); }
+  }
+
   function openForm(kind, item, preset) {
     if (kind === 'old') { openOld(preset); return; }
+    if (kind === 'swap' || (item && item.side === 'swap')) { openSwap(item, preset); return; }
     const NAMES = kinds();
     const x = item || Object.assign({ date: L.today(), side: 'buy', dir: 'in', cur: kind === 'trade' ? 'USD' : 'IRT', customer: '' }, preset);
     if (!item && kind === 'move' && !(preset && preset.dir)) x.dir = 'expense';
@@ -614,7 +673,7 @@
     const day = x => { const j = L.toJalali(x.date); return [`${j.y}/${String(j.m).padStart(2, '0')}/${String(j.d).padStart(2, '0')}`, x.date]; };
     const c = L.compute(state), dates = [T('تاریخ شمسی'), T('تاریخ میلادی')];
     const rows = {
-      trades: () => [dates.concat(T('نوع'), T('ارز'), T('مقدار'), T('نرخ'), T('مبلغ'), T('سود'), T('مشتری'), T('رسید'), T('تسویه شده'), T('توضیح'))].concat(c.rows.map(t => day(t).concat(t.side === 'buy' ? T('خرید') : T('فروش'), cur(t.cur), t.amount, t.rate, t.total, t.profit === null ? '' : t.profit, t.customer, t.ref, t.settled ? T('بله') : '', t.note))),
+      trades: () => [dates.concat(T('نوع'), T('ارز'), T('مقدار'), T('نرخ'), T('مبلغ'), T('سود'), T('مشتری'), T('رسید'), T('تسویه شده'), T('توضیح'), T('ارزی که گرفتم'), T('مقداری که گرفتم'), T('کجا دادم'), T('کجا گرفتم'))].concat(c.rows.map(t => day(t).concat(t.side === 'swap' ? T('تبدیل') : t.side === 'buy' ? T('خرید') : T('فروش'), cur(t.cur), t.amount, t.rate, t.total, t.profit === null ? '' : t.profit, t.customer, t.ref, t.settled ? T('بله') : '', t.note, t.cur2 ? cur(t.cur2) : '', t.amount2 || '', t.place || '', t.place2 || ''))),
       receipts: () => [dates.concat(T('نوع'), T('مشتری'), T('مبلغ'), T('ارز'), T('رسید'), T('توضیح'))].concat(state.receipts.slice().sort(L.inOrder).map(r => day(r).concat(r.dir === 'in' ? T('دریافت') : T('پرداخت'), r.customer, r.amount, cur(r.cur), r.ref, r.note))),
       moves: () => [dates.concat(T('نوع'), T('مبلغ'), T('ارز'), T('بابت'))].concat(c.moves.map(m => day(m).concat(T(MOVES[m.dir]), m.amount, cur(m.cur), m.note)))
     }[list]();
@@ -705,7 +764,7 @@
 
   document.addEventListener('submit', e => {
     e.preventDefault();
-    const f = e.target, save = { person: savePerson, people: savePeople, rates: saveRates, old: saveOld, password: changePassword, login: x => login(x, !!e.submitter && e.submitter.value === 'new') }[f.dataset.kind];
+    const f = e.target, save = { person: savePerson, people: savePeople, rates: saveRates, old: saveOld, swap: saveSwap, password: changePassword, login: x => login(x, !!e.submitter && e.submitter.value === 'new') }[f.dataset.kind];
     if (f.id === 'opening') saveOpening(f); else if (save) save(f); else if (f.dataset.kind) saveEntry(f);
   });
 
@@ -744,6 +803,7 @@
     else if (x.name === 'hasDue') $('#due').hidden = !x.checked;
     else if (x.name === 'kind') { const name = dialog.querySelector('[name=customer]'); openForm(x.value, null, name && name.value ? { customer: name.value } : {}); }
     else if (x.closest('form[data-kind=trade]')) preview();
+    else if (x.closest('form[data-kind=swap]')) previewSwap();
   });
   document.addEventListener('change', e => { if (e.target.id === 'file' && e.target.files[0]) { restore(e.target.files[0]); e.target.value = ''; } });
 

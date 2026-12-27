@@ -38,6 +38,9 @@ window.TR = {
   'طلب یا بدهی‌ای که قبل از این دفتر مانده. در همه حساب‌ها می‌آید ولی سود را عوض نمی‌کند.': 'Bu defterden önce kalan alacak veya borç. Tüm hesaplara girer ama kârı değiştirmez.',
   'برای این مشتری قبلاً {0} {1} نوشته شده. اگر دوباره ذخیره را بزنید، این مبلغ جای آن را می‌گیرد.': 'Bu müşteri için daha önce {0} {1} yazılmış. Tekrar kaydederseniz bu tutar onun yerine geçer.',
   'نرخ امروز {0} را بنویسید تا طلب و بدهی قبلی آن در کل سرمایه حساب شود.': '{0} için bugünün kurunu yazın, önceki alacak ve borç toplam sermayeye girsin.',
+  'تبدیل': 'Takas', 'تبدیل ارز': 'Döviz takası', '{0} دادم': '{0} verdim', 'گرفتم': 'Aldım', 'می‌دهم': 'Veriyorum', 'می‌گیرم': 'Alıyorum', 'کجا می‌دهم (اختیاری)': 'Nerede veriyorum', 'کجا می‌گیرم (اختیاری)': 'Nerede alıyorum',
+  'نرخ تومانی ارزی که می‌دهم (اختیاری)': 'Verdiğimin toman kuru (isteğe bağlı)', 'نرخ تبدیل': 'Takas kuru', 'تفاوت': 'Fark', 'بعد از فروش {0} معلوم می‌شود': '{0} satılınca belli olur', 'مقدار هر دو طرف را با عدد بیشتر از صفر بنویسید.': 'İki tarafın miktarını da sıfırdan büyük yazın.',
+  'ارزی که گرفتم': 'Aldığım para birimi', 'مقداری که گرفتم': 'Aldığım miktar', 'کجا دادم': 'Nerede verdim', 'کجا گرفتم': 'Nerede aldım',
   // account and sync
   'حساب و همگام‌سازی': 'Hesap ve eşitleme', 'ورود': 'Giriş yap', 'ساخت حساب تازه': 'Yeni hesap aç', 'خروج از حساب': 'Hesaptan çık', 'خروج': 'Çık', 'تغییر رمز': 'Şifreyi değiştir', 'ایمیل': 'E-posta', 'رمز (حداقل ۸ حرف)': 'Şifre (en az 8 karakter)', 'رمز تازه (حداقل ۸ حرف)': 'Yeni şifre (en az 8 karakter)',
   'برای داشتن همین داده‌ها روی گوشی و کامپیوتر، وارد حساب شوید.': 'Aynı veriler telefonda ve bilgisayarda olsun diye hesaba girin.',

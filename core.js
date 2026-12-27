@@ -134,6 +134,27 @@
       log[id].push({ kind, item, delta, after: clean(cash[id].qty + old[id]), date: item.date, n: item.n });
     };
 
+    /* A swap gives amount of cur and takes amount2 of cur2, with no toman in between.
+       What is taken costs what was given for it, so the profit appears when it is sold. With a
+       toman rate for the given currency it counts as a sale at that rate and a purchase.
+       The same currency on both sides (another city) gains or loses the difference at once. */
+    function swap(x, c) {
+      const to = cash[x.cur2], alike = x.cur === x.cur2, value = alike ? c.avg || x.rate : x.rate || c.avg;
+      let p = null;
+      if (alike) {
+        if (!c.avg) c.avg = x.rate;
+        if (value > 0 || x.amount === x.amount2) p = clean((x.amount2 - x.amount) * value);
+      } else {
+        if (value > 0) { const r = x.amount * value / x.amount2; to.avg = to.qty <= 0 || !to.avg ? r : (to.qty * to.avg + x.amount2 * r) / (to.qty + x.amount2); }
+        if (c.avg > 0) p = clean(x.amount * (value - c.avg));
+      }
+      if (p === null) missing++; else { c.profit = clean(c.profit + p); profit = clean(profit + p); }
+      const row = Object.assign({}, x, { total: clean(x.amount * value), avg: c.avg, profit: p });
+      rows.push(row);
+      shift(x.cur, -x.amount, 'trade', row);
+      shift(x.cur2, x.amount2, 'trade', row);
+    }
+
     state.trades.map(x => ({ x, trade: true })).concat(state.moves.map(x => ({ x, trade: false })))
       .sort((a, b) => inOrder(a.x, b.x)).forEach(({ x, trade }) => {
         const c = cash[x.cur];
@@ -148,6 +169,7 @@
           shift(x.cur, x.dir === 'in' ? x.amount : -x.amount, 'move', row);
           return;
         }
+        if (x.side === 'swap') { swap(x, c); return; }
         const total = clean(x.amount * x.rate), buy = x.side === 'buy';
         let p = null;
         if (buy) c.avg = c.qty <= 0 || !c.avg ? x.rate : (c.qty * c.avg + x.amount * x.rate) / (c.qty + x.amount);
@@ -185,6 +207,13 @@
     rows.forEach(t => {
       if (!nameKey(t.customer)) return;
       const c = get(t.customer), buy = t.side === 'buy', f = buy ? 'bought' : 'sold';
+      if (t.side === 'swap') {
+        add(c.cur[t.cur], 'sold', t.amount); add(c.cur[t.cur2], 'bought', t.amount2);
+        if (t.settled) { add(c.cur[t.cur], 'paid', t.amount); add(c.cur[t.cur2], 'received', t.amount2); }
+        add(c, 'profit', t.profit || 0);
+        seen(c, t.date);
+        return;
+      }
       add(c.cur.IRT, f, t.total);
       add(c.cur[t.cur], f, t.amount);
       if (t.settled) {
@@ -232,7 +261,7 @@
     c.rows.filter(within).forEach(t => {
       const d = day(t.date);
       d.count++;
-      d[t.side] = clean(d[t.side] + t.total);
+      if (t.side !== 'swap') d[t.side] = clean(d[t.side] + t.total);
       d.profit = clean(d.profit + (t.profit || 0));
     });
     c.moves.filter(m => m.dir === 'expense' && within(m)).forEach(m => { const d = day(m.date); d.expense = clean(d.expense + m.cost); });
@@ -270,7 +299,8 @@
       to.push(Object.assign({ n, date: date(x.date), note: text(x.note, 200), amount: pos(x.amount) }, more(x)));
     });
     const party = x => ({ customer: cleanName(text(x.customer, 80)), ref: toLatinDigits(text(x.ref, 4)).replace(/\D/g, '') });
-    read(data.trades, s.trades, x => Object.assign(party(x), { side: pick(x.side, ['buy', 'sell']), cur: pick(x.cur, CUR_IDS), rate: pos(x.rate), settled: x.settled === true }));
+    const swapped = x => Object.assign(party(x), { side: 'swap', cur: pick(x.cur, CUR_IDS), rate: num(x.rate), settled: x.settled === true, cur2: pick(x.cur2, CUR_IDS), amount2: pos(x.amount2), place: text(x.place, 40), place2: text(x.place2, 40) });
+    read(data.trades, s.trades, x => x.side === 'swap' ? swapped(x) : Object.assign(party(x), { side: pick(x.side, ['buy', 'sell']), cur: pick(x.cur, CUR_IDS), rate: pos(x.rate), settled: x.settled === true }));
     read(data.receipts, s.receipts, x => Object.assign(party(x), { dir: pick(x.dir, ['in', 'out']), cur: pick(x.cur, ALL_IDS) }));
     read(list(data.moves), s.moves, x => ({ dir: pick(x.dir, ['in', 'out', 'expense']), cur: pick(x.cur, ALL_IDS) }));
     const keys = new Set();
