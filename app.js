@@ -97,22 +97,27 @@
     <span class="tag ${tag}">${label}</span><span class="main"><b>${title}</b><span>${sub}</span></span><span class="side"><b>${side}</b>${under}</span></button></li>`;
 
   const way = (a, b) => `${a} ${lang === 'tr' ? '→' : '←'} ${b}`;
-  function swapRow(t) {
-    const places = t.place || t.place2 ? way(esc(t.place || '…'), esc(t.place2 || '…')) + ' · ' : '';
-    const under = t.profit === null ? `<span class="bad no-print">${T('نرخ اولیه؟')}</span>` : t.profit ? `<span class="no-print ${tone(t.profit)}">${T('سود')} ${num(t.profit)}</span>` : `<span>${T('گرفتم')}</span>`;
-    return row('trade', t, 'swap', T('تبدیل'), T('{0} دادم', money(t.amount, t.cur)), places + esc(t.customer || T('بدون نام')), money(t.amount2, t.cur2), under);
+  // Profit is never printed: a customer's page is also their statement.
+  const earned = t => t.gain ? `<span class="no-print ${tone(t.gain)}">${T('سود')} ${money(t.gain, t.cur2)}</span>` : t.profit === null ? `<span class="bad no-print">${T('نرخ اولیه؟')}</span>` : t.profit ? `<span class="no-print ${tone(t.profit)}">${T('سود')} ${num(t.profit)}</span>` : '';
+  const route = t => (t.place || t.place2 ? way(esc(t.place || '…'), esc(t.place2 || '…')) + ' · ' : '');
+  const swapRow = t => row('trade', t, 'swap', T('تبدیل'), T('{0} دادم', money(t.amount, t.cur)), route(t) + esc(t.customer || T('بدون نام')), money(t.amount2, t.cur2), earned(t) || `<span>${T('گرفتم')}</span>`);
+  // On the partner's page a deal shows the partner's amount and direction.
+  function dealRow(t, key) {
+    const other = !!key && key === L.nameKey(t.partner) && key !== L.nameKey(t.customer), [me, them] = other ? [t.partner, t.customer] : [t.customer, t.partner];
+    return row('trade', t, 'swap', T('تبدیل'), T((t.dir === 'in') !== other ? '{0} گرفتم' : '{0} دادم', money(t.amount, t.cur)), route(t) + esc(me || T('بدون نام')) + (them ? `<span class="no-print"> · ${esc(them)}</span>` : ''), money(other ? t.amount3 : t.amount2, t.cur2), earned(t));
   }
-  function tradeRow(t) {
+  function tradeRow(t, key) {
     if (t.side === 'swap') return swapRow(t);
+    if (t.side === 'deal') return dealRow(t, key);
     const p = t.side === 'buy' ? `<span>${T('تومان')}</span>` : t.profit === null ? `<span class="bad no-print">${T('نرخ اولیه؟')}</span>` : `<span class="no-print ${tone(t.profit)}">${T('سود')} ${num(t.profit)}</span>`;
-    return row('trade', t, t.side, t.side === 'buy' ? T('خرید') : T('فروش'), money(t.amount, t.cur), `${T('نرخ')} ${num(t.rate)} · ${esc(t.customer || T('بدون نام'))}`, num(t.total), p);
+    return row('trade', t, t.side, t.side === 'buy' ? T('خرید') : T('فروش'), money(t.amount, t.cur), `${T('نرخ')} ${num(t.rate)} · ${esc(t.customer || T('بدون نام'))}${t.place ? ' · ' + esc(t.place) : ''}`, num(t.total), p);
   }
   function receiptRow(r) {
-    const sub = [r.ref ? T('رسید {0}', digits(esc(r.ref))) : T('بدون شماره رسید')].concat(r.note ? esc(r.note) : []).join(' · ');
+    const sub = [r.ref ? T('رسید {0}', digits(esc(r.ref))) : T('بدون شماره رسید')].concat(r.place ? esc(r.place) : [], r.note ? esc(r.note) : []).join(' · ');
     return row('receipt', r, r.dir, r.dir === 'in' ? T('دریافت') : T('پرداخت'), esc(r.customer), sub, num(r.amount), `<span>${cur(r.cur)}</span>`);
   }
   const MOVES = { in: 'واریز', out: 'برداشت', expense: 'هزینه' };
-  const moveRow = m => row('move', m, m.dir, T(MOVES[m.dir]), esc(m.note || T(MOVES[m.dir])), dayName(m.date), num(m.amount), `<span>${cur(m.cur)}</span>`);
+  const moveRow = m => row('move', m, m.dir, T(MOVES[m.dir]), esc(m.note || T(MOVES[m.dir])), dayName(m.date) + (m.place ? ' · ' + esc(m.place) : ''), num(m.amount), `<span>${cur(m.cur)}</span>`);
 
   function byDay(items, make) {
     let html = '', day = '';
@@ -129,7 +134,7 @@
 
   function matches(x) {
     const q = L.nameKey(L.toLatinDigits(filters.q));
-    return !q || L.nameKey(x.customer).includes(q) || (x.ref || '').includes(q) || L.nameKey(x.note).includes(q) || L.nameKey(x.place).includes(q) || L.nameKey(x.place2).includes(q);
+    return !q || L.nameKey(x.customer).includes(q) || (x.ref || '').includes(q) || L.nameKey(x.note).includes(q) || L.nameKey(x.place).includes(q) || L.nameKey(x.place2).includes(q) || L.nameKey(x.partner).includes(q);
   }
   const options = (list, v) => list.map(([k, n]) => `<option value="${k}" ${k === v ? 'selected' : ''}>${n}</option>`).join('');
   function filterBar(sides, toman) {
@@ -148,6 +153,19 @@
       <span class="small muted">${hand !== b.qty ? `${T('در دست')} ${num(hand)}` : id === 'IRT' ? T('همه در دست') : b.avg ? `${T('میانگین خرید')} ${num(b.avg)}` : T('هنوز خریدی نیست')}</span>${id !== 'IRT' && worth ? `<span class="small muted">≈ ${money(worth)}</span>` : ''}</a>`;
   }
 
+  // One row for each currency and one column for each city. Empty until a city is written.
+  function cityTable(only) {
+    const cities = L.byCity(state), ids = L.CUR_IDS.filter(id => (!only || id === only) && cities.some(c => c.cur[id]));
+    const shown = cities.filter(c => ids.some(id => c.cur[id]));
+    if (!shown.some(c => c.key)) return '';
+    return `<section class="card cities"><header><h2>${T('در دست، شهر به شهر')}</h2></header><div class="scroll"><table><thead><tr><th>${T('ارز')}</th>${shown.map(c => `<th>${esc(c.name) || T('بدون شهر')}</th>`).join('')}</tr></thead><tbody>${ids.map(id => `<tr><td>${cur(id)}</td>${shown.map(c => `<td>${num(c.cur[id] || 0, c.cur[id] < 0 ? 'bad' : c.cur[id] ? '' : 'muted')}</td>`).join('')}</tr>`).join('')}</tbody></table></div></section>`;
+  }
+  // Gains in the currencies themselves, as one more line of a green card.
+  function gainLine(c, from, to) {
+    const g = L.gains(c, from, to), ids = L.CUR_IDS.filter(id => g[id]);
+    return ids.length ? `<div class="gains"><dt>${T('سود ارزی این ماه')}</dt><dd>${ids.map(id => money(g[id], id)).join(' · ')}</dd></div>` : '';
+  }
+
   /* ---------- pages ---------- */
 
   const pages = {
@@ -162,24 +180,25 @@
       const sum = f => people.reduce((a, x) => a + Math.max(f * x.cur.IRT.balance, 0), 0);
       html += `<div class="stack"><section class="hero"><div><div class="label">${T('سود خالص امروز')} · ${date(now)}</div><div class="big">${num(net(now))} <small>${T('تومان')}</small></div></div>
         <dl><div><dt>${T('سود خالص این ماه')}</dt><dd>${num(net(cal().from(p.y, p.m, 1)))}</dd></div><div><dt>${T('کل سرمایه')}</dt><dd>${num(L.capital(state, c))}</dd></div>
-        <div><dt>${T('طلب من از مشتری‌ها')}</dt><dd>${num(sum(1))}</dd></div><div><dt>${T('بدهی من به مشتری‌ها')}</dt><dd>${num(sum(-1))}</dd></div></dl></section>`;
+        <div><dt>${T('طلب من از مشتری‌ها')}</dt><dd>${num(sum(1))}</dd></div><div><dt>${T('بدهی من به مشتری‌ها')}</dt><dd>${num(sum(-1))}</dd></div>${gainLine(c, cal().from(p.y, p.m, 1), now)}</dl></section>`;
       if (c.missing) html += `<p class="notice">${T('{0} مورد بدون نرخ خرید است و سودش حساب نشده. نرخ خرید اولیه را در تنظیمات بنویسید.', fmt(c.missing))}</p>`;
       const priceless = L.CUR_IDS.filter(id => c.cash[id].old && !c.cash[id].avg && !state.rates[id]);
       if (priceless.length) html += `<div class="notice line"><span>${T('نرخ امروز {0} را بنویسید تا طلب و بدهی قبلی آن در کل سرمایه حساب شود.', priceless.map(cur).join(lang === 'tr' ? ', ' : '، '))}</span>${btn('rates', T('نرخ امروز'))}</div>`;
+      if (c.unpriced.length) html += `<div class="notice line"><span>${T('نرخ امروز {0} را بنویسید تا سود آن به تومان هم حساب شود.', c.unpriced.map(cur).join(lang === 'tr' ? ', ' : '، '))}</span>${btn('rates', T('نرخ امروز'))}</div>`;
       const last = pref(BACKUP), account = S.status();
       if (!account.on && state.trades.length) html += `<div class="notice line"><span>${T('برای داشتن همین داده‌ها روی گوشی و کامپیوتر، وارد حساب شوید.')}</span><a class="btn" href="#/settings">${T('ورود')}</a></div>`;
       else if (account.phase === 'signin') html += `<div class="notice line"><span>${T('همگام‌سازی متوقف است؛ دوباره وارد حساب شوید. داده‌های این دستگاه سر جایش است.')}</span><a class="btn" href="#/settings">${T('ورود')}</a></div>`;
       if (!account.on && state.trades.length + state.receipts.length + state.moves.length >= 10 && !(L.isIso(last) && last >= L.addDays(now, -7))) html += `<div class="notice line"><span>${T('یک هفته است پشتیبان نگرفته‌اید.')}</span>${btn('backup', T('گرفتن پشتیبان'))}</div>`;
       const due = people.filter(x => x.due && x.due <= now).sort((a, b) => (a.due < b.due ? -1 : 1));
       if (due.length) html += `<section class="card"><header><h2>${T('پیگیری‌های امروز')}</h2></header><ul class="list">${due.map(personRow).join('')}</ul></section>`;
-      html += `<section class="boxes" aria-label="${T('صندوق‌ها')}">${L.ALL_IDS.map(id => boxCard(id, d)).join('')}</section>`;
+      html += `<section class="boxes" aria-label="${T('صندوق‌ها')}">${L.ALL_IDS.map(id => boxCard(id, d)).join('')}</section>${cityTable()}`;
       const recent = newest(c.rows).slice(0, 5);
-      html += `<div class="stack two">${chart(c, now)}<section class="card"><header><h2>${T('آخرین معاملات')}</h2><a href="#/trades">${T('همه')}</a></header>${recent.length ? `<ul class="list">${recent.map(tradeRow).join('')}</ul>` : `<p class="muted">${T('هنوز معامله‌ای نیست.')}</p>`}</section></div></div>`;
+      html += `<div class="stack two">${chart(c, now)}<section class="card"><header><h2>${T('آخرین معاملات')}</h2><a href="#/trades">${T('همه')}</a></header>${recent.length ? `<ul class="list">${recent.map(t => tradeRow(t)).join('')}</ul>` : `<p class="muted">${T('هنوز معامله‌ای نیست.')}</p>`}</section></div></div>`;
       return html;
     },
 
     trades() {
-      const rows = newest(L.compute(state).rows).filter(t => (!filters.side || t.side === filters.side) && (!filters.cur || t.cur === filters.cur || t.cur2 === filters.cur) && matches(t));
+      const rows = newest(L.compute(state).rows).filter(t => (!filters.side || t.side === filters.side || (filters.side === 'swap' && t.side === 'deal')) && (!filters.cur || t.cur === filters.cur || t.cur2 === filters.cur) && matches(t));
       return head(T('معاملات'), btn('new', T('تبدیل ارز'), { attrs: 'data-kind="swap"' }) + btn('new', T('معامله تازه'), { cls: 'primary', icon: 'plus' })) + filterBar([['', T('همه')], ['buy', T('خرید')], ['sell', T('فروش')], ['swap', T('تبدیل')]], false) + results(rows, tradeRow, T('معامله‌ای پیدا نشد.'));
     },
 
@@ -193,18 +212,18 @@
       return head(T('صندوق‌ها'), btn('rates', T('نرخ امروز')) + btn('new', T('واریز، برداشت، هزینه'), { cls: 'primary', icon: 'plus', attrs: 'data-kind="move"' })) +
         `<div class="stack"><section class="hero"><div><div class="label">${T('کل سرمایه')}</div><div class="big">${num(L.capital(state, d.c))} <small>${T('تومان')}</small></div></div>
         <dl><div><dt>${T('سود معاملات')}</dt><dd>${num(d.c.profit)}</dd></div><div><dt>${T('هزینه‌ها')}</dt><dd>${num(d.c.expense)}</dd></div><div><dt>${T('سود خالص کل')}</dt><dd>${num(d.c.net)}</dd></div></dl></section>
-        <section class="boxes">${L.ALL_IDS.map(id => boxCard(id, d)).join('')}</section>
+        <section class="boxes">${L.ALL_IDS.map(id => boxCard(id, d)).join('')}</section>${cityTable()}
         <p class="muted small">${T('عدد بزرگ، موجودی حسابی است. «در دست» یعنی چیزی که واقعاً در صندوق هست، بعد از کم کردن طلب شما از مشتری‌ها و اضافه کردن بدهی‌تان به آن‌ها.')}</p></div>`;
     },
 
     box(id) {
       if (!Object.prototype.hasOwnProperty.call(CUR, id)) return pages.boxes();
       const d = data(), b = d.c.cash[id], log = d.c.log[id].slice().reverse();
-      const what = e => (e.item.side === 'swap' ? ['swap', T('تبدیل'), way(money(e.item.amount, e.item.cur), money(e.item.amount2, e.item.cur2)) + (e.item.customer ? ' · ' + esc(e.item.customer) : '')] : e.kind === 'move' ? [e.item.dir, T(MOVES[e.item.dir]), esc(e.item.note || T(MOVES[e.item.dir]))] : [e.item.side, e.item.side === 'buy' ? T('خرید') : T('فروش'), `${money(e.item.amount, e.item.cur)}${e.item.customer ? ' · ' + esc(e.item.customer) : ''}`]);
+      const what = e => (e.item.side === 'deal' ? ['swap', T('تبدیل'), money(e.item.amount, e.item.cur) + [e.item.customer, e.item.partner].filter(Boolean).map(x => ' · ' + esc(x)).join('')] : e.item.side === 'swap' ? ['swap', T('تبدیل'), way(money(e.item.amount, e.item.cur), money(e.item.amount2, e.item.cur2)) + (e.item.customer ? ' · ' + esc(e.item.customer) : '')] : e.kind === 'move' ? [e.item.dir, T(MOVES[e.item.dir]), esc(e.item.note || T(MOVES[e.item.dir]))] : [e.item.side, e.item.side === 'buy' ? T('خرید') : T('فروش'), `${money(e.item.amount, e.item.cur)}${e.item.customer ? ' · ' + esc(e.item.customer) : ''}`]);
       const make = e => { const [tag, label, title] = what(e); return row(e.kind, e, tag, label, title, `${T('مانده')} ${num(e.after)}`, signed(e.delta), ''); };
       return head(T('صندوق {0}', cur(id)), btn('new', T('واریز، برداشت، هزینه'), { cls: 'primary', icon: 'plus', attrs: `data-kind="move" data-cur="${id}"` })) +
         `<div class="stack"><section class="hero"><div><div class="label">${T('موجودی')}</div><div class="big">${num(b.qty)} <small>${cur(id)}</small></div></div>
-        <dl><div><dt>${T('در دست')}</dt><dd>${num(d.hand[id])}</dd></div>${b.old ? `<div><dt>${T('از طلب و بدهی قبلی')}</dt><dd>${num(b.old)}</dd></div>` : ''}${id === 'IRT' ? '' : `<div><dt>${T('میانگین خرید')}</dt><dd>${b.avg ? num(b.avg) : '—'}</dd></div><div><dt>${T('نرخ امروز')}</dt><dd>${state.rates[id] ? num(state.rates[id]) : '—'}</dd></div><div><dt>${T('سود این ارز')}</dt><dd>${num(b.profit)}</dd></div>`}</dl></section>
+        <dl><div><dt>${T('در دست')}</dt><dd>${num(d.hand[id])}</dd></div>${b.old ? `<div><dt>${T('از طلب و بدهی قبلی')}</dt><dd>${num(b.old)}</dd></div>` : ''}${id === 'IRT' ? '' : `<div><dt>${T('میانگین خرید')}</dt><dd>${b.avg ? num(b.avg) : '—'}</dd></div><div><dt>${T('نرخ امروز')}</dt><dd>${state.rates[id] ? num(state.rates[id]) : '—'}</dd></div><div><dt>${T('سود این ارز')}</dt><dd>${num(b.profit)}</dd></div>`}</dl></section>${cityTable(id)}
         <section class="card"><header><h2>${T('گردش صندوق')}</h2></header>${log.length ? byDay(log, make) : `<p class="muted">${T('هنوز گردشی نیست.')}</p>`}</section></div>`;
     },
 
@@ -221,7 +240,7 @@
     customer(key) {
       const { c, people } = data(), x = people.find(p => p.key === key);
       if (!x) return head(T('مشتری')) + `<div class="card empty"><p>${T('این مشتری پیدا نشد.')}</p><a class="btn" href="#/customers">${T('مشتری‌ها')}</a></div>`;
-      const mine = y => L.nameKey(y.customer) === key, t = newest(c.rows.filter(mine)), r = newest(state.receipts.filter(mine)), b = x.cur.IRT.balance;
+      const mine = y => [y.customer, y.partner].some(v => L.nameKey(v) === key), t = newest(c.rows.filter(mine)), r = newest(state.receipts.filter(mine)), b = x.cur.IRT.balance;
       const used = L.ALL_IDS.filter(id => { const y = x.cur[id]; return y.old || y.bought || y.sold || y.received || y.paid; }), k = `data-key="${esc(key)}"`;
       const open = used.filter(id => x.cur[id].balance);
       const tel = L.toLatinDigits(x.phone).replace(/[^\d+]/g, ''), wa = L.intlPhone(x.phone);
@@ -233,19 +252,19 @@
         (open.length ? `<section class="card"><header><h2>${T('مانده‌ها')}</h2></header><ul class="list">${open.map(id => { const y = x.cur[id].balance; return `<li class="row flat"><span class="sign">${CUR[id].sign}</span><span class="main"><b>${money(Math.abs(y), id)}</b><span>${status(y)}</span></span>${btn('new', T('تسویه'), { cls: 'no-print', attrs: `data-kind="receipt" data-name="${esc(x.name)}" data-cur="${id}" data-dir="${y > 0 ? 'in' : 'out'}" data-amount="${Math.abs(y)}"` })}</li>`; }).join('')}</ul></section>` : '') +
         `<section class="card no-print"><header><h2>${T('طلب و بدهی قبلی')}</h2>${btn('old', T('افزودن'), { icon: 'plus', attrs: `data-name="${esc(x.name)}"` })}</header>${L.ALL_IDS.some(id => x.cur[id].old) ? `<ul class="list">${L.ALL_IDS.filter(id => x.cur[id].old).map(id => { const y = x.cur[id].old; return `<li><button type="button" class="row" data-act="old" data-name="${esc(x.name)}" data-cur="${id}"><span class="sign">${CUR[id].sign}</span><span class="main"><b>${money(Math.abs(y), id)}</b><span>${status(y)}</span></span><span class="side"><span>${T('ویرایش')}</span></span></button></li>`; }).join('')}</ul>` : `<p class="muted small">${T('اگر از قبل حسابی با این مشتری مانده، اینجا بنویسید.')}</p>`}</section>` +
         (used.length ? `<section class="card"><header><h2>${T('خلاصه حساب')}</h2></header><div class="scroll"><table><thead><tr><th>${T('ارز')}</th><th>${T('مانده قبلی')}</th><th>${T('ازش خریدم')}</th><th>${T('بهش فروختم')}</th><th>${T('دریافت کردم')}</th><th>${T('پرداخت کردم')}</th></tr></thead><tbody>${used.map(id => { const y = x.cur[id]; return `<tr><td>${cur(id)}</td><td>${signed(y.old)}</td><td>${num(y.bought)}</td><td>${num(y.sold)}</td><td>${num(y.received)}</td><td>${num(y.paid)}</td></tr>`; }).join('')}</tbody></table></div><p class="small muted no-print">${T('سود من از این مشتری')}: ${signed(x.profit)} ${T('تومان')}</p></section>` : '') +
-        (t.length ? `<section class="card"><header><h2>${T('معاملات')}</h2></header>${byDay(t, tradeRow)}</section>` : '') +
+        (t.length ? `<section class="card"><header><h2>${T('معاملات')}</h2></header>${byDay(t, y => tradeRow(y, key))}</section>` : '') +
         (r.length ? `<section class="card"><header><h2>${T('فیش‌ها')}</h2></header>${byDay(r, receiptRow)}</section>` : '') + '</div>';
     },
 
     reports() {
       if (!month) { const p = cal().parts(L.today()); month = { y: p.y, m: p.m }; }
-      const { y, m } = month, days = L.daily(L.compute(state), cal().from(y, m, 1), cal().from(y, m, cal().length(y, m)));
+      const { y, m } = month, c = L.compute(state), days = L.daily(c, cal().from(y, m, 1), cal().from(y, m, cal().length(y, m)));
       const F = ['count', 'buy', 'sell', 'profit', 'expense', 'net'], s = {};
       F.forEach(f => { s[f] = days.reduce((a, d) => a + d[f], 0); });
       const cells = d => F.map(f => `<td>${f === 'net' || f === 'profit' ? signed(d[f]) : num(d[f])}</td>`).join('');
       return head(T('گزارش ماه'), btn('month', T('ماه قبل'), { attrs: 'data-by="-1"' }) + btn('month', T('ماه بعد'), { attrs: 'data-by="1"' }) + btn('print', T('چاپ'), { icon: 'print' })) +
         `<div class="stack"><section class="hero"><div><div class="label">${T('سود خالص')} ${cal().months[m - 1]} ${plain.format(y)}</div><div class="big">${num(s.net)} <small>${T('تومان')}</small></div></div>
-        <dl><div><dt>${T('سود معاملات')}</dt><dd>${num(s.profit)}</dd></div><div><dt>${T('هزینه‌ها')}</dt><dd>${num(s.expense)}</dd></div><div><dt>${T('تعداد معامله')}</dt><dd>${num(s.count)}</dd></div></dl></section>` +
+        <dl><div><dt>${T('سود معاملات')}</dt><dd>${num(s.profit)}</dd></div><div><dt>${T('هزینه‌ها')}</dt><dd>${num(s.expense)}</dd></div><div><dt>${T('تعداد معامله')}</dt><dd>${num(s.count)}</dd></div>${gainLine(c, cal().from(y, m, 1), cal().from(y, m, cal().length(y, m)))}</dl></section>` +
         (days.length ? `<section class="card"><div class="scroll"><table><thead><tr><th>${T('روز')}</th><th>${T('معامله')}</th><th>${T('خرید')}</th><th>${T('فروش')}</th><th>${T('سود')}</th><th>${T('هزینه')}</th><th>${T('خالص')}</th></tr></thead><tbody>${days.map(d => `<tr><td>${date(d.date)}</td>${cells(d)}</tr>`).join('')}</tbody><tfoot><tr><td>${T('جمع ماه')}</td>${cells(s)}</tr></tfoot></table></div></section>`
           : `<div class="card empty"><p>${T('در این ماه معامله‌ای نیست.')}</p></div>`) + '</div>';
     },
@@ -417,6 +436,10 @@
   const N = 'class="n" inputmode="decimal"';
   // Up to six decimals, so that opening and saving an entry never rounds it.
   const exact = x => (x ? new Intl.NumberFormat(lang === 'tr' ? 'tr-TR' : 'fa-IR', { maximumFractionDigits: 6 }).format(x) : '');
+  // Cities already used come first; two common ones are offered until then.
+  const places = () => { const seen = new Map(); state.trades.concat(state.receipts, state.moves).forEach(t => [t.place, t.place2].forEach(p => { if (L.nameKey(p)) seen.set(L.nameKey(p), p); })); if (seen.size < 2) [T('تبریز'), T('استانبول')].forEach(p => { if (!seen.has(L.nameKey(p))) seen.set(L.nameKey(p), p); }); return `<datalist id="places">${Array.from(seen.values()).map(p => `<option value="${esc(p)}">`).join('')}</datalist>`; };
+  const city = (label, name, v) => field(label, name, v, 'list="places" maxlength="40"');
+  const check = (name, label, on) => `<label class="check"><input type="checkbox" name="${name}" ${on ? 'checked' : ''}><span>${label}</span></label>`;
   const titleBar = text => `<div class="title"><h2 id="dialog-title">${text}</h2><button type="button" class="btn icon" data-act="close" aria-label="${T('بستن')}">${icon(ICON.close)}</button></div>`;
 
   function show(html) {
@@ -457,27 +480,43 @@
 
   /* ---------- swaps: one currency for another, or the same one in another city ---------- */
 
+  /* Two kinds in one tab: a deal between a customer and a partner, and a plain swap with one side. */
   function openSwap(item, preset) {
-    const x = item || Object.assign({ date: L.today(), cur: 'USDT', cur2: 'TRY', customer: '' }, preset);
-    const pick = (label, name, v) => `<label class="field"><span>${label}</span><select name="${name}">${options(L.CUR_IDS.map(id => [id, cur(id)]), v)}</select></label>`;
-    const places = [...new Set(state.trades.flatMap(t => [t.place, t.place2]).filter(Boolean))];
-    show(`<form novalidate data-kind="swap" data-n="${item ? item.n : ''}" data-new="${item ? '' : newN()}">${titleBar(item ? T('ویرایش {0}', T('تبدیل')) : T('ثبت تازه'))}${item ? '' : seg('kind', Object.entries(kinds()), 'swap', 'tabs')}
-      <div class="pair">${field(T('می‌دهم'), 'amount', exact(x.amount), N)}${pick(T('ارز'), 'cur', x.cur)}</div>
+    const x = item || Object.assign({ date: L.today(), side: 'deal', dir: 'in', customer: '' }, preset && preset.side === 'swap' ? { cur: 'USDT', cur2: 'TRY' } : { cur: 'USD', cur2: 'USDT' }, preset), deal = x.side === 'deal';
+    const pick = (label, name, v, list) => `<label class="field"><span>${label}</span><select name="${name}">${options(list || L.CUR_IDS.map(id => [id, cur(id)]), v)}</select></label>`;
+    const names = 'list="names" maxlength="80"';
+    show(`<form novalidate data-kind="swap" data-side="${x.side}" data-n="${item ? item.n : ''}" data-new="${item ? '' : newN()}">${titleBar(item ? T('ویرایش {0}', T('تبدیل')) : T('ثبت تازه'))}${item ? '' : seg('kind', Object.entries(kinds()), 'swap', 'tabs') + seg('mode', [['deal', T('با مشتری و همکار')], ['swap', T('فقط یک طرف')]], x.side)}
+      ${deal ? `${seg('dir', [['in', T('از مشتری می‌گیرم')], ['out', T('به مشتری می‌دهم')]], x.dir)}
+      <div class="pair">${field(T('مقدار'), 'amount', exact(x.amount), N)}${pick(T('ارز'), 'cur', x.cur)}</div>
+      <div class="pair">${pick(T('در برابر'), 'cur2', x.cur2)}${pick(T('عددها را چطور می‌نویسم'), 'by', 'total', [['total', T('مبلغ کل')], ['rate', T('نرخ هر واحد')]])}</div>
+      <div class="pair">${field('<span id="with-customer"></span>', 'amount2', exact(x.amount2), N)}${field('<span id="with-partner"></span>', 'amount3', exact(x.amount3), N)}</div>
+      <div class="sum" id="sum"></div>
+      <div class="pair">${field(T('مشتری (اختیاری)'), 'customer', x.customer, names)}${field(T('همکار (اختیاری)'), 'partner', x.partner, names)}</div>
+      <div class="pair">${check('settled', T('تسویه با مشتری'), x.settled)}${check('settled2', T('تسویه با همکار'), x.settled2)}</div>
+      <div class="pair">${city('<span id="city1"></span>', 'place', x.place)}${city('<span id="city2"></span>', 'place2', x.place2)}</div>` : `<div class="pair">${field(T('می‌دهم'), 'amount', exact(x.amount), N)}${pick(T('ارز'), 'cur', x.cur)}</div>
       <div class="pair">${field(T('می‌گیرم'), 'amount2', exact(x.amount2), N)}${pick(T('ارز'), 'cur2', x.cur2)}</div>
       <div class="sum" id="sum"></div>
-      <div class="pair">${field(T('کجا می‌دهم (اختیاری)'), 'place', x.place, 'list="places" maxlength="40"')}${field(T('کجا می‌گیرم (اختیاری)'), 'place2', x.place2, 'list="places" maxlength="40"')}</div>
-      <datalist id="places">${places.map(p => `<option value="${esc(p)}">`).join('')}</datalist>
-      ${field(T('مشتری (اختیاری)'), 'customer', x.customer, 'list="names" maxlength="80"')}
+      <div class="pair">${city(T('کجا می‌دهم (اختیاری)'), 'place', x.place)}${city(T('کجا می‌گیرم (اختیاری)'), 'place2', x.place2)}</div>
+      ${field(T('مشتری (اختیاری)'), 'customer', x.customer, names)}
       ${seg('settled', [['', T('می‌ماند به حساب')], ['1', T('همان‌جا تسویه شد')]], x.settled ? '1' : '')}
-      ${field(T('نرخ تومانی ارزی که می‌دهم (اختیاری)'), 'rate', exact(x.rate), N)}
-      <div class="pair">${field(T('۴ رقم آخر رسید (اختیاری)'), 'ref', digits(x.ref || ''), 'class="n" inputmode="numeric" maxlength="4"')}${field(T('توضیح'), 'note', x.note, 'maxlength="200"')}</div>
+      ${field(T('نرخ تومانی ارزی که می‌دهم (اختیاری)'), 'rate', exact(x.rate), N)}`}
+      ${places()}<div class="pair">${field(T('۴ رقم آخر رسید (اختیاری)'), 'ref', digits(x.ref || ''), 'class="n" inputmode="numeric" maxlength="4"')}${field(T('توضیح'), 'note', x.note, 'maxlength="200"')}</div>
       ${dateFields(x.date, T('تاریخ'))}<p class="error" role="alert"></p>
       <div class="actions"><button class="btn primary">${T('ذخیره')}</button>${item ? btn('delete', T('حذف'), { cls: 'danger', attrs: `data-kind="trade" data-n="${item.n}"` }) : ''}</div></form>`);
     previewSwap();
     if (!item) dialog.querySelector('[name=amount]').focus();
   }
 
+  function readDeal(form) {
+    const f = new FormData(form), get = name => L.parseNum(f.get(name), lang), amount = get('amount'), by = f.get('by') === 'rate' ? amount : 1, day = readDate(f);
+    // Rounded so that amount x rate keeps no floating-point tail.
+    const [amount2, amount3] = ['amount2', 'amount3'].map(n => Math.round(get(n) * by * 1e6) / 1e6);
+    const error = ![amount, amount2, amount3].every(v => v > 0) ? T('مقدار و هر دو مبلغ را با عدد بیشتر از صفر بنویسید.') : !day ? T('این ماه چنین روزی ندارد؛ تاریخ را درست کنید.') : '';
+    return { error, item: { date: day, note: f.get('note').trim(), cur: f.get('cur'), amount, customer: L.cleanName(f.get('customer')), ref: L.toLatinDigits(f.get('ref')).replace(/\D/g, '').slice(0, 4), side: 'deal', rate: 0, settled: !!f.get('settled'), cur2: f.get('cur2'), amount2, place: L.cleanName(f.get('place')), place2: L.cleanName(f.get('place2')), dir: f.get('dir'), partner: L.cleanName(f.get('partner')), amount3, settled2: !!f.get('settled2') } };
+  }
+
   function readSwap(form) {
+    if (form.dataset.side === 'deal') return readDeal(form);
     const f = new FormData(form), amount = L.parseNum(f.get('amount'), lang), amount2 = L.parseNum(f.get('amount2'), lang), rate = f.get('rate').trim() ? L.parseNum(f.get('rate'), lang) : 0, day = readDate(f);
     const error = !(amount > 0) || !(amount2 > 0) ? T('مقدار هر دو طرف را با عدد بیشتر از صفر بنویسید.') : !(rate >= 0) ? T('نرخ را با عدد بیشتر از صفر بنویسید.') : !day ? T('این ماه چنین روزی ندارد؛ تاریخ را درست کنید.') : '';
     return { error, item: { date: day, note: f.get('note').trim(), cur: f.get('cur'), amount, customer: L.cleanName(f.get('customer')), ref: L.toLatinDigits(f.get('ref')).replace(/\D/g, '').slice(0, 4), side: 'swap', rate, settled: f.get('settled') === '1', cur2: f.get('cur2'), amount2, place: L.cleanName(f.get('place')), place2: L.cleanName(f.get('place2')) } };
@@ -485,6 +524,19 @@
 
   function previewSwap() {
     const form = dialog.querySelector('form'), { error, item } = readSwap(form), line = (name, value) => `<div><span class="muted">${name}</span><b>${value}</b></div>`;
+    if (item.side === 'deal') {
+      const take = item.dir === 'in', by = form.elements.by.value === 'rate';
+      const label = (id, text) => { $('#' + id).textContent = text; };
+      label('with-customer', take ? T('به مشتری می‌دهم') : T('از مشتری می‌گیرم')); label('with-partner', take ? T('از همکار می‌گیرم') : T('به همکار می‌دهم'));
+      label('city1', T('شهر {0} (اختیاری)', cur(item.cur))); label('city2', T('شهر {0} (اختیاری)', cur(item.cur2)));
+      if (error) { $('#sum').innerHTML = line(T('سود'), '—'); return; }
+      const next = copy(), n = +form.dataset.n || +form.dataset.new;
+      next.trades = next.trades.filter(t => t.n !== n).concat(Object.assign(item, { n }));
+      const t = L.compute(next).rows.find(x => x.n === n);
+      $('#sum').innerHTML = (by ? line($('#with-customer').textContent, money(item.amount2, item.cur2)) + line($('#with-partner').textContent, money(item.amount3, item.cur2)) : '') +
+        line(T('سود'), `${signed(t.gain)} ${cur(item.cur2)}`) + (t.gain && t.profit !== null ? line(T('سود به تومان'), `≈ ${money(t.profit)}`) : '');
+      return;
+    }
     if (error) { $('#sum').innerHTML = line(T('نرخ تبدیل'), '—'); return; }
     const next = copy(), n = +form.dataset.n || +form.dataset.new;
     next.trades = next.trades.filter(t => t.n !== n).concat(Object.assign(item, { n }));
@@ -492,7 +544,7 @@
     // The dearer currency is the one counted by ones, as people quote it.
     const one = (a, b, r) => `${money(1, a)} = <span class="num">${exact(r)}</span> ${cur(b)}`;
     $('#sum').innerHTML = (alike ? line(T('تفاوت'), `${signed(item.amount2 - item.amount)} ${cur(item.cur)}`) : line(T('نرخ تبدیل'), up ? one(item.cur, item.cur2, item.amount2 / item.amount) : one(item.cur2, item.cur, item.amount / item.amount2))) +
-      line(T('سود'), t.profit === null ? T('نرخ خرید معلوم نیست') : !alike && !item.rate ? T('بعد از فروش {0} معلوم می‌شود', cur(item.cur2)) : `${signed(t.profit)} ${T('تومان')}`) +
+      line(T('سود'), alike && t.profit === null ? '—' : t.profit === null ? T('نرخ خرید معلوم نیست') : !alike && !item.rate ? T('بعد از فروش {0} معلوم می‌شود', cur(item.cur2)) : `${signed(t.profit)} ${T('تومان')}`) +
       [...new Set([item.cur, item.cur2])].map(id => line(T('صندوق {0} بعد از ثبت', cur(id)), num(c.cash[id].qty, c.cash[id].qty < 0 ? 'bad' : ''))).join('');
   }
 
@@ -508,10 +560,11 @@
 
   function openForm(kind, item, preset) {
     if (kind === 'old') { openOld(preset); return; }
-    if (kind === 'swap' || (item && item.side === 'swap')) { openSwap(item, preset); return; }
+    if (kind === 'swap' || (item && ['swap', 'deal'].includes(item.side))) { openSwap(item, preset); return; }
     const NAMES = kinds();
     const x = item || Object.assign({ date: L.today(), side: 'buy', dir: 'in', cur: kind === 'trade' ? 'USD' : 'IRT', customer: '' }, preset);
     if (!item && kind === 'move' && !(preset && preset.dir)) x.dir = 'expense';
+    const where = city(T('شهر (اختیاری)'), 'place', x.place) + places();
     const curs = (kind === 'trade' ? L.CUR_IDS : L.ALL_IDS).map(id => [id, cur(id)]);
     repeat = '';
     const top = { trade: () => seg('side', [['buy', T('خرید')], ['sell', T('فروش')]], x.side), receipt: () => seg('dir', [['in', T('دریافت از مشتری')], ['out', T('پرداخت به مشتری')]], x.dir), move: () => seg('dir', [['expense', T('هزینه')], ['in', T('واریز')], ['out', T('برداشت')]], x.dir) }[kind]();
@@ -519,19 +572,24 @@
       ${item ? '' : seg('kind', Object.entries(NAMES), kind, 'tabs')}${top}${seg('cur', curs, x.cur, 'grid')}
       ${kind === 'trade' ? `<div class="pair">${field(T('مقدار'), 'amount', exact(x.amount), N)}${field(T('نرخ (تومان)'), 'rate', exact(x.rate), N)}</div><div class="sum" id="sum"></div>` : field(T('مبلغ'), 'amount', exact(x.amount), N)}
       ${kind === 'move' ? '' : field(kind === 'trade' ? T('مشتری (اختیاری)') : T('مشتری'), 'customer', x.customer, 'list="names" maxlength="80"')}
+      <div id="where">${where}</div>
       ${kind === 'trade' ? seg('settled', [['', T('می‌ماند به حساب')], ['1', T('همان‌جا تسویه شد')]], x.settled ? '1' : '') : ''}
       ${kind === 'move' ? field(T('بابت'), 'note', x.note, 'maxlength="200"') : `<div class="pair">${field(T('۴ رقم آخر رسید (اختیاری)'), 'ref', digits(x.ref || ''), 'class="n" inputmode="numeric" maxlength="4"')}${field(T('توضیح'), 'note', x.note, 'maxlength="200"')}</div>`}
       ${dateFields(x.date, T('تاریخ'))}<p class="error" role="alert"></p>
       <div class="actions"><button class="btn primary">${T('ذخیره')}</button>${item ? btn('delete', T('حذف'), { cls: 'danger', attrs: `data-kind="${kind}" data-n="${item.n}"` }) : ''}</div></form>`);
     if (kind === 'trade') preview();
+    showWhere();
     if (!item) dialog.querySelector('[name=amount]').focus();
   }
+
+  // Toman is not split by city.
+  const showWhere = () => { $('#where').hidden = dialog.querySelector('[name=cur]:checked').value === 'IRT'; };
 
   function readForm(form) {
     const f = new FormData(form), kind = form.dataset.kind, trade = kind === 'trade';
     const amount = L.parseNum(f.get('amount'), lang), rate = trade ? L.parseNum(f.get('rate'), lang) : 1, customer = L.cleanName(f.get('customer') || ''), day = readDate(f);
     const error = !(amount > 0) ? T('مقدار را با عدد بیشتر از صفر بنویسید.') : !(rate > 0) ? T('نرخ را با عدد بیشتر از صفر بنویسید.') : kind === 'receipt' && !customer ? T('نام مشتری را بنویسید.') : !day ? T('این ماه چنین روزی ندارد؛ تاریخ را درست کنید.') : '';
-    const item = { date: day, note: f.get('note').trim(), cur: f.get('cur'), amount };
+    const item = { date: day, note: f.get('note').trim(), cur: f.get('cur'), amount, place: f.get('cur') === 'IRT' ? '' : L.cleanName(f.get('place')) };
     if (kind !== 'move') Object.assign(item, { customer, ref: L.toLatinDigits(f.get('ref')).replace(/\D/g, '').slice(0, 4) });
     return { error, item: Object.assign(item, trade ? { side: f.get('side'), rate, settled: f.get('settled') === '1' } : { dir: f.get('dir') }) };
   }
@@ -673,9 +731,9 @@
     const day = x => { const j = L.toJalali(x.date); return [`${j.y}/${String(j.m).padStart(2, '0')}/${String(j.d).padStart(2, '0')}`, x.date]; };
     const c = L.compute(state), dates = [T('تاریخ شمسی'), T('تاریخ میلادی')];
     const rows = {
-      trades: () => [dates.concat(T('نوع'), T('ارز'), T('مقدار'), T('نرخ'), T('مبلغ'), T('سود'), T('مشتری'), T('رسید'), T('تسویه شده'), T('توضیح'), T('ارزی که گرفتم'), T('مقداری که گرفتم'), T('کجا دادم'), T('کجا گرفتم'))].concat(c.rows.map(t => day(t).concat(t.side === 'swap' ? T('تبدیل') : t.side === 'buy' ? T('خرید') : T('فروش'), cur(t.cur), t.amount, t.rate, t.total, t.profit === null ? '' : t.profit, t.customer, t.ref, t.settled ? T('بله') : '', t.note, t.cur2 ? cur(t.cur2) : '', t.amount2 || '', t.place || '', t.place2 || ''))),
-      receipts: () => [dates.concat(T('نوع'), T('مشتری'), T('مبلغ'), T('ارز'), T('رسید'), T('توضیح'))].concat(state.receipts.slice().sort(L.inOrder).map(r => day(r).concat(r.dir === 'in' ? T('دریافت') : T('پرداخت'), r.customer, r.amount, cur(r.cur), r.ref, r.note))),
-      moves: () => [dates.concat(T('نوع'), T('مبلغ'), T('ارز'), T('بابت'))].concat(c.moves.map(m => day(m).concat(T(MOVES[m.dir]), m.amount, cur(m.cur), m.note)))
+      trades: () => [dates.concat(T('نوع'), T('ارز'), T('مقدار'), T('نرخ'), T('مبلغ'), T('سود'), T('مشتری'), T('رسید'), T('تسویه شده'), T('توضیح'), T('شهر'), T('ارز دوم'), T('مقدار دوم'), T('شهر دوم'), T('همکار'), T('مقدار با همکار'), T('سود ارزی'))].concat(c.rows.map(t => day(t).concat(t.side === 'swap' || t.side === 'deal' ? T('تبدیل') : t.side === 'buy' ? T('خرید') : T('فروش'), cur(t.cur), t.amount, t.rate, t.total, t.profit === null ? '' : t.profit, t.customer, t.ref, t.settled ? T('بله') : '', t.note, t.place || '', t.cur2 ? cur(t.cur2) : '', t.amount2 || '', t.place2 || '', t.partner || '', t.amount3 || '', t.gain || ''))),
+      receipts: () => [dates.concat(T('نوع'), T('مشتری'), T('مبلغ'), T('ارز'), T('رسید'), T('توضیح'), T('شهر'))].concat(state.receipts.slice().sort(L.inOrder).map(r => day(r).concat(r.dir === 'in' ? T('دریافت') : T('پرداخت'), r.customer, r.amount, cur(r.cur), r.ref, r.note, r.place || ''))),
+      moves: () => [dates.concat(T('نوع'), T('مبلغ'), T('ارز'), T('بابت'), T('شهر'))].concat(c.moves.map(m => day(m).concat(T(MOVES[m.dir]), m.amount, cur(m.cur), m.note, m.place || '')))
     }[list]();
     download(`sarrafi-${list}-${L.today()}.csv`, L.toCsv(rows), 'text/csv;charset=utf-8');
   }
@@ -802,7 +860,9 @@
     else if (x.name === 'lang') { pref(LANG, x.value); setLang(x.value); render(true); }
     else if (x.name === 'hasDue') $('#due').hidden = !x.checked;
     else if (x.name === 'kind') { const name = dialog.querySelector('[name=customer]'); openForm(x.value, null, name && name.value ? { customer: name.value } : {}); }
+    else if (x.name === 'mode') { openSwap(null, { side: x.value, customer: dialog.querySelector('[name=customer]').value }); }
     else if (x.closest('form[data-kind=trade]')) preview();
+    else if (x.closest('form[data-kind=receipt], form[data-kind=move]')) showWhere();
     else if (x.closest('form[data-kind=swap]')) previewSwap();
   });
   document.addEventListener('change', e => { if (e.target.id === 'file' && e.target.files[0]) { restore(e.target.files[0]); e.target.value = ''; } });

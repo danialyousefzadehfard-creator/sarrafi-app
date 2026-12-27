@@ -195,3 +195,4 @@ dialog .title h2 { font-size: 19px; }
   .shell { display: block; } main { padding: 0; } body { background: #fff; }
   .card { box-shadow: none; break-inside: avoid; }
 }
+.hero .gains { grid-column: 1 / -1; }

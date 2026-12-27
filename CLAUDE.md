@@ -25,7 +25,9 @@ Rules
 - A trade with `settled` counts as received and paid at once, so it leaves no customer balance.
 - `people[].debts` holds what was open before this ledger, by currency (positive: the customer owes the user). It counts in balances, boxes and capital, never in average cost or profit.
 - A new field on a saved entry: also raise `V` in sync.js, so that updated devices fetch everything again.
-- A swap is a trade with `side: 'swap'`: gives `amount` of `cur`, takes `amount2` of `cur2`, with optional `place`/`place2` and an optional toman `rate` (0 when empty). Rules are in `swap()` in core.js; boxes are not split by city.
+- A swap is a trade with `side: 'swap'`: gives `amount` of `cur`, takes `amount2` of `cur2`, with optional `place`/`place2` and an optional toman `rate` (0 when empty). Rules are in `swap()` in core.js.
+- A deal is a trade with `side: 'deal'`: `amount` of `cur` passes between `customer` and `partner` (`dir` 'in': the customer gives it), against `amount2` (customer) and `amount3` (partner) of `cur2`. The gap is the `gain`, in `cur2`; `gains()` adds them up.
+- Every entry may have a `place` (city; swaps and deals also `place2`, for `cur2`). `byCity` splits what is in hand, never the book quantity, and must add up to `inHand`. Toman is not split.
 - Escape all user text with `esc()`. The CSP forbids inline styles and scripts.
 - Local first: `commit()` writes this device's copy, marks changed entries as pending, and `Sync` sends them later. Never make saving wait for the network.
 - One row per entry, id `trades/n<n>` or `people/<Sync.idOf(name)>`, `data` null once deleted. The server numbers rows with `rev`; the last one to arrive wins.

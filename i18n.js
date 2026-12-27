@@ -40,7 +40,12 @@ window.TR = {
   'نرخ امروز {0} را بنویسید تا طلب و بدهی قبلی آن در کل سرمایه حساب شود.': '{0} için bugünün kurunu yazın, önceki alacak ve borç toplam sermayeye girsin.',
   'تبدیل': 'Takas', 'تبدیل ارز': 'Döviz takası', '{0} دادم': '{0} verdim', 'گرفتم': 'Aldım', 'می‌دهم': 'Veriyorum', 'می‌گیرم': 'Alıyorum', 'کجا می‌دهم (اختیاری)': 'Nerede veriyorum', 'کجا می‌گیرم (اختیاری)': 'Nerede alıyorum',
   'نرخ تومانی ارزی که می‌دهم (اختیاری)': 'Verdiğimin toman kuru (isteğe bağlı)', 'نرخ تبدیل': 'Takas kuru', 'تفاوت': 'Fark', 'بعد از فروش {0} معلوم می‌شود': '{0} satılınca belli olur', 'مقدار هر دو طرف را با عدد بیشتر از صفر بنویسید.': 'İki tarafın miktarını da sıfırdan büyük yazın.',
-  'ارزی که گرفتم': 'Aldığım para birimi', 'مقداری که گرفتم': 'Aldığım miktar', 'کجا دادم': 'Nerede verdim', 'کجا گرفتم': 'Nerede aldım',
+  'ارز دوم': 'İkinci para birimi', 'مقدار دوم': 'İkinci miktar', 'شهر دوم': 'İkinci şehir', 'همکار': 'Ortak', 'مقدار با همکار': 'Ortakla miktar', 'سود ارزی': 'Döviz kârı',
+  // deals with a customer and a partner, and cities
+  '{0} گرفتم': '{0} aldım', 'با مشتری و همکار': 'Müşteri ve ortak', 'فقط یک طرف': 'Tek taraf', 'از مشتری می‌گیرم': 'Müşteriden alıyorum', 'به مشتری می‌دهم': 'Müşteriye veriyorum', 'از همکار می‌گیرم': 'Ortaktan alıyorum', 'به همکار می‌دهم': 'Ortağa veriyorum',
+  'در برابر': 'Karşılığı', 'عددها را چطور می‌نویسم': 'Nasıl yazıyorum', 'مبلغ کل': 'Toplam tutar', 'نرخ هر واحد': 'Birim kuru', 'همکار (اختیاری)': 'Ortak (isteğe bağlı)', 'تسویه با مشتری': 'Müşteri kapandı', 'تسویه با همکار': 'Ortak kapandı',
+  'مقدار و هر دو مبلغ را با عدد بیشتر از صفر بنویسید.': 'Miktarı ve iki tutarı da sıfırdan büyük yazın.', 'سود به تومان': 'Toman olarak kâr', 'سود ارزی این ماه': 'Bu ayın döviz kârı', 'نرخ امروز {0} را بنویسید تا سود آن به تومان هم حساب شود.': '{0} için bugünün kurunu yazın, kârı toman olarak da hesaplansın.',
+  'شهر': 'Şehir', 'شهر (اختیاری)': 'Şehir (isteğe bağlı)', 'شهر {0} (اختیاری)': '{0} şehri', 'بدون شهر': 'Şehirsiz', 'در دست، شهر به شهر': 'Eldeki, şehir şehir', 'تبریز': 'Tebriz', 'استانبول': 'İstanbul',
   // account and sync
   'حساب و همگام‌سازی': 'Hesap ve eşitleme', 'ورود': 'Giriş yap', 'ساخت حساب تازه': 'Yeni hesap aç', 'خروج از حساب': 'Hesaptan çık', 'خروج': 'Çık', 'تغییر رمز': 'Şifreyi değiştir', 'ایمیل': 'E-posta', 'رمز (حداقل ۸ حرف)': 'Şifre (en az 8 karakter)', 'رمز تازه (حداقل ۸ حرف)': 'Yeni şifre (en az 8 karakter)',
   'برای داشتن همین داده‌ها روی گوشی و کامپیوتر، وارد حساب شوید.': 'Aynı veriler telefonda ve bilgisayarda olsun diye hesaba girin.',
