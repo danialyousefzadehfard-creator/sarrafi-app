@@ -184,11 +184,12 @@
             // At average cost, else at today's rate, like a gain made in a currency.
             const value = c.avg || state.rates[x.cur] || 0;
             if (value) cost = clean(x.amount * value); else if (!unpriced.includes(x.cur)) unpriced.push(x.cur);
-            expense = clean(expense + cost);
+            if (!x.personal) expense = clean(expense + cost);
           }
           const row = Object.assign({}, x, { cost });
           moves.push(row);
-          shift(x.cur, x.dir === 'in' ? x.amount : -x.amount, 'move', row);
+          // Personal spending is only counted: it touches no box and no profit.
+          if (!x.personal) shift(x.cur, x.dir === 'in' ? x.amount : -x.amount, 'move', row);
           return;
         }
         if (x.side === 'swap') { swap(x, c); return; }
@@ -304,7 +305,7 @@
       else if (mine) put(t.place, t.cur, t.side === 'buy' ? t.amount : -t.amount);
     });
     state.receipts.forEach(r => { if (nameKey(r.customer)) put(r.place, r.cur, r.dir === 'in' ? r.amount : -r.amount); });
-    state.moves.forEach(m => put(m.place, m.cur, m.dir === 'in' ? m.amount : -m.amount));
+    state.moves.filter(m => !m.personal).forEach(m => put(m.place, m.cur, m.dir === 'in' ? m.amount : -m.amount));
     // Named cities by name, the rest last.
     return Array.from(cities.values()).sort((a, b) => !a.key - !b.key || (a.key < b.key ? -1 : 1));
   }
@@ -312,16 +313,16 @@
   /* Expenses from one day to another: in toman, by currency, by day and by what they were for
      (the note, so that the same words in another spelling count together). */
   function expenses(c, from, to) {
-    const list = c.moves.filter(m => m.dir === 'expense' && m.date >= from && m.date <= to), sum = {}, days = {}, kinds = new Map();
+    const list = c.moves.filter(m => m.dir === 'expense' && m.date >= from && m.date <= to), sum = {}, work = {}, personal = {}, days = {}, kinds = new Map();
     const add = (o, m) => { o[m.cur] = clean((o[m.cur] || 0) + m.amount); };
     list.forEach(m => {
-      const k = nameKey(m.note);
-      if (!kinds.has(k)) kinds.set(k, { key: k, name: cleanName(m.note), cost: 0, count: 0, sum: {} });
+      const note = nameKey(m.note), k = (m.personal ? 'p ' : 'w ') + note;
+      if (!kinds.has(k)) kinds.set(k, { key: note, name: cleanName(m.note), personal: !!m.personal, cost: 0, count: 0, sum: {} });
       const x = kinds.get(k);
       x.count++; x.cost = clean(x.cost + m.cost);
-      add(x.sum, m); add(sum, m); add(days[m.date] = days[m.date] || {}, m);
+      add(x.sum, m); add(sum, m); add(m.personal ? personal : work, m); add(days[m.date] = days[m.date] || {}, m);
     });
-    return { list, sum, days, cost: clean(list.reduce((a, m) => a + m.cost, 0)), kinds: Array.from(kinds.values()).sort((a, b) => b.cost - a.cost || b.count - a.count) };
+    return { list, sum, work, personal, days, cost: clean(list.reduce((a, m) => a + m.cost, 0)), kinds: Array.from(kinds.values()).sort((a, b) => b.cost - a.cost || b.count - a.count) };
   }
 
   // Gains made in the currencies themselves, from one day to another.
@@ -349,7 +350,7 @@
       if (t.side === 'buy' || t.side === 'sell') d[t.side] = clean(d[t.side] + t.total);
       d.profit = clean(d.profit + (t.profit || 0));
     });
-    c.moves.filter(m => m.dir === 'expense' && within(m)).forEach(m => { const d = day(m.date); d.expense = clean(d.expense + m.cost); });
+    c.moves.filter(m => m.dir === 'expense' && !m.personal && within(m)).forEach(m => { const d = day(m.date); d.expense = clean(d.expense + m.cost); });
     map.forEach(d => { d.net = clean(d.profit - d.expense); });
     return Array.from(map.values()).sort((a, b) => (a.date < b.date ? -1 : 1));
   }
@@ -388,7 +389,7 @@
     const dealt = x => Object.assign(swapped(Object.assign({}, x, { rate: 0 })), { side: 'deal', dir: pick(x.dir, ['in', 'out']), partner: cleanName(text(x.partner, 80)), amount3: pos(x.amount3), settled2: x.settled2 === true });
     read(data.trades, s.trades, x => x.side === 'swap' ? swapped(x) : x.side === 'deal' ? dealt(x) : Object.assign(party(x), { side: pick(x.side, ['buy', 'sell']), cur: pick(x.cur, CUR_IDS), rate: pos(x.rate), settled: x.settled === true, place: text(x.place, 40) }));
     read(data.receipts, s.receipts, x => Object.assign(party(x), { dir: pick(x.dir, ['in', 'out']), cur: pick(x.cur, ALL_IDS), place: text(x.place, 40) }));
-    read(list(data.moves), s.moves, x => ({ dir: pick(x.dir, ['in', 'out', 'expense']), cur: pick(x.cur, ALL_IDS), place: text(x.place, 40) }));
+    read(list(data.moves), s.moves, x => ({ dir: pick(x.dir, ['in', 'out', 'expense']), cur: pick(x.cur, ALL_IDS), place: text(x.place, 40), personal: x.dir === 'expense' && x.personal === true }));
     const keys = new Set();
     list(data.people).forEach(p => {
       if (!p || typeof p !== 'object') bad();

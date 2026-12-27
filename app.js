@@ -117,7 +117,7 @@
     return row('receipt', r, r.dir, r.dir === 'in' ? T('دریافت') : T('پرداخت'), esc(r.customer), sub, num(r.amount), `<span>${cur(r.cur)}</span>`);
   }
   const MOVES = { in: 'واریز', out: 'برداشت', expense: 'هزینه' };
-  const moveRow = m => row('move', m, m.dir, T(MOVES[m.dir]), esc(m.note || T(MOVES[m.dir])), dayName(m.date) + (m.place ? ' · ' + esc(m.place) : ''), num(m.amount), `<span>${cur(m.cur)}</span>`);
+  const moveRow = m => row('move', m, m.dir, T(MOVES[m.dir]), esc(m.note || T(MOVES[m.dir])), dayName(m.date) + (m.personal ? ' · ' + T('شخصی') : '') + (m.place ? ' · ' + esc(m.place) : ''), num(m.amount), `<span>${cur(m.cur)}</span>`);
 
   // total: what to write beside a day's date, if anything.
   function byDay(items, make, total) {
@@ -215,7 +215,7 @@
       const d = data();
       return head(T('صندوق‌ها'), btn('rates', T('نرخ امروز')) + btn('new', T('واریز، برداشت، هزینه'), { cls: 'primary', icon: 'plus', attrs: 'data-kind="move"' })) +
         `<div class="stack"><section class="hero"><div><div class="label">${T('کل سرمایه')}</div><div class="big">${num(L.capital(state, d.c))} <small>${T('تومان')}</small></div></div>
-        <dl><div><dt>${T('سود معاملات')}</dt><dd>${num(d.c.profit)}</dd></div><div><dt>${T('هزینه‌ها')}</dt><dd>${num(d.c.expense)}</dd></div><div><dt>${T('سود خالص کل')}</dt><dd>${num(d.c.net)}</dd></div></dl></section>
+        <dl><div><dt>${T('سود معاملات')}</dt><dd>${num(d.c.profit)}</dd></div><div><dt>${T('خرج کار')}</dt><dd>${num(d.c.expense)}</dd></div><div><dt>${T('سود خالص کل')}</dt><dd>${num(d.c.net)}</dd></div></dl></section>
         <section class="boxes">${L.ALL_IDS.map(id => boxCard(id, d)).join('')}</section>${cityTable()}
         <p class="muted small">${T('عدد بزرگ، موجودی حسابی است. «در دست» یعنی چیزی که واقعاً در صندوق هست، بعد از کم کردن طلب شما از مشتری‌ها و اضافه کردن بدهی‌تان به آن‌ها.')}</p></div>`;
     },
@@ -225,9 +225,9 @@
       const { y, m } = month, now = L.today(), c = L.compute(state), e = L.expenses(c, cal().from(y, m, 1), cal().from(y, m, cal().length(y, m)));
       return head(T('هزینه‌ها'), btn('month', T('ماه قبل'), { attrs: 'data-by="-1"' }) + btn('month', T('ماه بعد'), { attrs: 'data-by="1"' }) + spend()) +
         `<div class="stack"><section class="hero"><div><div class="label">${T('هزینه')} ${cal().months[m - 1]} ${plain.format(y)}</div><div class="big wrap">${sums(e.sum)}</div></div>
-        <dl><div><dt>${T('هزینه امروز')}</dt><dd>${sums(L.expenses(c, now, now).sum)}</dd></div><div><dt>${T('جمع ماه به تومان')}</dt><dd>${num(e.cost)}</dd></div></dl></section>` +
+        <dl><div><dt>${T('هزینه امروز')}</dt><dd>${sums(L.expenses(c, now, now).sum)}</dd></div><div><dt>${T('خرج کار')}</dt><dd>${sums(e.work)}</dd></div><div><dt>${T('خرج شخصی')}</dt><dd>${sums(e.personal)}</dd></div><div><dt>${T('جمع ماه به تومان')}</dt><dd>${num(e.cost)}</dd></div></dl></section>` +
         (c.unpriced.length ? `<div class="notice line"><span>${T('نرخ امروز {0} را بنویسید تا سود و هزینه آن به تومان هم حساب شود.', c.unpriced.map(cur).join(lang === 'tr' ? ', ' : '، '))}</span>${btn('rates', T('نرخ امروز'))}</div>` : '') +
-        (e.list.length ? `<section class="card"><header><h2>${T('کجا خرج شد')}</h2></header><ul class="list">${e.kinds.map(k => `<li class="row flat2 kind"><span class="main"><b>${esc(k.name) || T('بدون توضیح')}</b><span>${T('{0} بار', fmt(k.count))}</span></span><span class="side"><b>${sums(k.sum)}</b></span></li>`).join('')}</ul></section>
+        (e.list.length ? `<section class="card"><header><h2>${T('کجا خرج شد')}</h2></header><ul class="list">${e.kinds.map(k => `<li class="row flat2 kind"><span class="main"><b>${esc(k.name) || T('بدون توضیح')}</b><span>${k.personal ? T('شخصی') : T('کار')} · ${T('{0} بار', fmt(k.count))}</span></span><span class="side"><b>${sums(k.sum)}</b></span></li>`).join('')}</ul></section>
         <section class="card">${byDay(newest(e.list), moveRow, d => sums(e.days[d]))}</section>` : `<div class="card empty"><p>${T('در این ماه هزینه‌ای نیست.')}</p></div>`) + '</div>';
     },
 
@@ -279,7 +279,7 @@
       const cells = d => F.map(f => `<td>${f === 'net' || f === 'profit' ? signed(d[f]) : num(d[f])}</td>`).join('');
       return head(T('گزارش ماه'), btn('month', T('ماه قبل'), { attrs: 'data-by="-1"' }) + btn('month', T('ماه بعد'), { attrs: 'data-by="1"' }) + btn('print', T('چاپ'), { icon: 'print' })) +
         `<div class="stack"><section class="hero"><div><div class="label">${T('سود خالص')} ${cal().months[m - 1]} ${plain.format(y)}</div><div class="big">${num(s.net)} <small>${T('تومان')}</small></div></div>
-        <dl><div><dt>${T('سود معاملات')}</dt><dd>${num(s.profit)}</dd></div><div><dt>${T('هزینه‌ها')}</dt><dd>${num(s.expense)}</dd></div><div><dt>${T('تعداد معامله')}</dt><dd>${num(s.count)}</dd></div>${gainLine(c, cal().from(y, m, 1), cal().from(y, m, cal().length(y, m)))}</dl></section>` +
+        <dl><div><dt>${T('سود معاملات')}</dt><dd>${num(s.profit)}</dd></div><div><dt>${T('خرج کار')}</dt><dd>${num(s.expense)}</dd></div><div><dt>${T('تعداد معامله')}</dt><dd>${num(s.count)}</dd></div>${gainLine(c, cal().from(y, m, 1), cal().from(y, m, cal().length(y, m)))}</dl></section>` +
         (days.length ? `<section class="card"><div class="scroll"><table><thead><tr><th>${T('روز')}</th><th>${T('معامله')}</th><th>${T('خرید')}</th><th>${T('فروش')}</th><th>${T('سود')}</th><th>${T('هزینه')}</th><th>${T('خالص')}</th></tr></thead><tbody>${days.map(d => `<tr><td>${date(d.date)}</td>${cells(d)}</tr>`).join('')}</tbody><tfoot><tr><td>${T('جمع ماه')}</td>${cells(s)}</tr></tfoot></table></div></section>`
           : `<div class="card empty"><p>${T('در این ماه معامله‌ای نیست.')}</p></div>`) + '</div>';
     },
@@ -577,11 +577,13 @@
      come first, most used at the front. */
   function openExpense(item) {
     const past = L.expenses(L.compute(state), '0000', '9999'), last = newest(past.list)[0];
-    const x = item || { date: L.today(), cur: last ? last.cur : 'IRT', note: '' }, seen = new Map();
-    past.kinds.filter(k => k.key).sort((a, b) => b.count - a.count).map(k => k.name).concat([T('غذا'), T('کرایه و بنزین'), T('خرید خانه'), T('اجاره'), T('قبض و اینترنت'), T('حقوق'), T('کارمزد بانک')]).forEach(n => { if (!seen.has(L.nameKey(n))) seen.set(L.nameKey(n), n); });
+    const x = item || { date: L.today(), cur: last ? last.cur : 'IRT', note: '', personal: last ? last.personal : true }, seen = new Map();
+    // A button also picks work or personal: as it was used before, or what is plain from the word.
+    past.kinds.filter(k => k.key).sort((a, b) => b.count - a.count).map(k => [k.name, k.personal ? '1' : '']).concat([[T('غذا'), '1'], [T('کرایه و بنزین')], [T('خرید خانه'), '1'], [T('اجاره')], [T('قبض و اینترنت')], [T('حقوق'), ''], [T('کارمزد بانک'), '']]).forEach(k => { if (!seen.has(L.nameKey(k[0]))) seen.set(L.nameKey(k[0]), k); });
     show(`<form novalidate data-kind="move" data-n="${item ? item.n : ''}" data-new="${item ? '' : newN()}">${titleBar(item ? T('ویرایش {0}', T('هزینه')) : T('ثبت تازه'))}${item ? '' : seg('kind', Object.entries(kinds()), 'expense', 'tabs')}<input type="hidden" name="dir" value="expense">
+      ${seg('personal', [['1', T('خرج شخصی')], ['', T('خرج کار')]], x.personal ? '1' : '')}<p class="muted small">${T('خرج شخصی فقط شمرده می‌شود و از صندوق و سود کم نمی‌شود. خرج کار از هر دو کم می‌شود.')}</p>
       ${field(T('مبلغ'), 'amount', exact(x.amount), N)}${seg('cur', L.ALL_IDS.map(id => [id, cur(id)]), x.cur, 'grid')}
-      ${field(T('بابت'), 'note', x.note, 'maxlength="200"')}<div class="chips">${Array.from(seen.values()).slice(0, 8).map(n => `<button type="button" class="btn" data-act="fill">${esc(n)}</button>`).join('')}</div>
+      ${field(T('بابت'), 'note', x.note, 'maxlength="200"')}<div class="chips">${Array.from(seen.values()).slice(0, 8).map(([n, p]) => `<button type="button" class="btn" data-act="fill"${p === undefined ? '' : ` data-personal="${p}"`}>${esc(n)}</button>`).join('')}</div>
       <div id="where">${city(T('شهر (اختیاری)'), 'place', x.place)}${places()}</div>
       ${dateFields(x.date, T('تاریخ'))}<p class="error" role="alert"></p>
       <div class="actions"><button class="btn primary">${T('ذخیره')}</button>${item ? btn('delete', T('حذف'), { cls: 'danger', attrs: `data-kind="move" data-n="${item.n}"` }) : ''}</div></form>`);
@@ -614,16 +616,16 @@
     if (!item) dialog.querySelector('[name=amount]').focus();
   }
 
-  // Toman is not split by city.
-  const showWhere = () => { $('#where').hidden = dialog.querySelector('[name=cur]:checked').value === 'IRT'; };
+  // Toman is not split by city, and personal spending touches no box.
+  const showWhere = () => { $('#where').hidden = dialog.querySelector('[name=cur]:checked').value === 'IRT' || !!dialog.querySelector('[name=personal][value="1"]:checked'); };
 
   function readForm(form) {
     const f = new FormData(form), kind = form.dataset.kind, trade = kind === 'trade';
     const amount = L.parseNum(f.get('amount'), lang), rate = trade ? L.parseNum(f.get('rate'), lang) : 1, customer = L.cleanName(f.get('customer') || ''), day = readDate(f);
     const error = !(amount > 0) ? T('مقدار را با عدد بیشتر از صفر بنویسید.') : !(rate > 0) ? T('نرخ را با عدد بیشتر از صفر بنویسید.') : kind === 'receipt' && !customer ? T('نام مشتری را بنویسید.') : !day ? T('این ماه چنین روزی ندارد؛ تاریخ را درست کنید.') : '';
-    const item = { date: day, note: f.get('note').trim(), cur: f.get('cur'), amount, place: f.get('cur') === 'IRT' ? '' : L.cleanName(f.get('place')) };
+    const item = { date: day, note: f.get('note').trim(), cur: f.get('cur'), amount, place: f.get('cur') === 'IRT' || f.get('personal') === '1' ? '' : L.cleanName(f.get('place')) };
     if (kind !== 'move') Object.assign(item, { customer, ref: L.toLatinDigits(f.get('ref')).replace(/\D/g, '').slice(0, 4) });
-    return { error, item: Object.assign(item, trade ? { side: f.get('side'), rate, settled: f.get('settled') === '1' } : { dir: f.get('dir') }) };
+    return { error, item: Object.assign(item, trade ? { side: f.get('side'), rate, settled: f.get('settled') === '1' } : kind === 'move' ? { dir: f.get('dir'), personal: f.get('personal') === '1' } : { dir: f.get('dir') }) };
   }
 
   // Shows the total, and for a sale the profit it would really get at its place in the ledger.
@@ -765,7 +767,7 @@
     const rows = {
       trades: () => [dates.concat(T('نوع'), T('ارز'), T('مقدار'), T('نرخ'), T('مبلغ'), T('سود'), T('مشتری'), T('رسید'), T('تسویه شده'), T('توضیح'), T('شهر'), T('ارز دوم'), T('مقدار دوم'), T('شهر دوم'), T('همکار'), T('مقدار با همکار'), T('سود ارزی'))].concat(c.rows.map(t => day(t).concat(t.side === 'swap' || t.side === 'deal' ? T('تبدیل') : t.side === 'buy' ? T('خرید') : T('فروش'), cur(t.cur), t.amount, t.rate, t.total, t.profit === null ? '' : t.profit, t.customer, t.ref, t.settled ? T('بله') : '', t.note, t.place || '', t.cur2 ? cur(t.cur2) : '', t.amount2 || '', t.place2 || '', t.partner || '', t.amount3 || '', t.gain || ''))),
       receipts: () => [dates.concat(T('نوع'), T('مشتری'), T('مبلغ'), T('ارز'), T('رسید'), T('توضیح'), T('شهر'))].concat(state.receipts.slice().sort(L.inOrder).map(r => day(r).concat(r.dir === 'in' ? T('دریافت') : T('پرداخت'), r.customer, r.amount, cur(r.cur), r.ref, r.note, r.place || ''))),
-      moves: () => [dates.concat(T('نوع'), T('مبلغ'), T('ارز'), T('بابت'), T('شهر'))].concat(c.moves.map(m => day(m).concat(T(MOVES[m.dir]), m.amount, cur(m.cur), m.note, m.place || '')))
+      moves: () => [dates.concat(T('نوع'), T('مبلغ'), T('ارز'), T('بابت'), T('شهر'))].concat(c.moves.map(m => day(m).concat(m.personal ? T('خرج شخصی') : T(MOVES[m.dir]), m.amount, cur(m.cur), m.note, m.place || '')))
     }[list]();
     download(`sarrafi-${list}-${L.today()}.csv`, L.toCsv(rows), 'text/csv;charset=utf-8');
   }
@@ -809,7 +811,7 @@
       toast(T('حذف شد'), T('برگردان'), () => { if (commit(L.setDebt(copy(), name, id, was))) render(true); });
     },
     rates: openRates,
-    fill: b => { dialog.querySelector('[name=note]').value = b.textContent; },
+    fill: b => { dialog.querySelector('[name=note]').value = b.textContent; if (b.dataset.personal !== undefined) dialog.querySelector(`[name=personal][value="${b.dataset.personal}"]`).checked = true; showWhere(); },
     close: () => dialog.close(),
     delete: b => {
       const next = copy(), k = LISTS[b.dataset.kind], gone = next[k].find(x => x.n === +b.dataset.n);
