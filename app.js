@@ -193,7 +193,7 @@
       else if (account.phase === 'signin') html += `<div class="notice line"><span>${T('همگام‌سازی متوقف است؛ دوباره وارد حساب شوید. داده‌های این دستگاه سر جایش است.')}</span><a class="btn" href="#/settings">${T('ورود')}</a></div>`;
       if (!account.on && state.trades.length + state.receipts.length + state.moves.length >= 10 && !(L.isIso(last) && last >= L.addDays(now, -7))) html += `<div class="notice line"><span>${T('یک هفته است پشتیبان نگرفته‌اید.')}</span>${btn('backup', T('گرفتن پشتیبان'))}</div>`;
       const due = people.filter(x => x.due && x.due <= now).sort((a, b) => (a.due < b.due ? -1 : 1));
-      if (due.length) html += `<section class="card"><header><h2>${T('پیگیری‌های امروز')}</h2></header><ul class="list">${due.map(personRow).join('')}</ul></section>`;
+      if (due.length) html += `<section class="card"><header><h2>${T('پیگیری‌های امروز')}</h2></header><ul class="list">${due.map(x => personRow(x)).join('')}</ul></section>`;
       html += `<section class="card spend"><a href="#/expenses"><span class="muted small">${T('هزینه امروز')}</span><b>${sums(L.expenses(c, now, now).sum)}</b></a>${spend()}</section>`;
       html += `<section class="boxes" aria-label="${T('صندوق‌ها')}">${L.ALL_IDS.map(id => boxCard(id, d)).join('')}</section>${cityTable()}`;
       const recent = newest(c.rows).slice(0, 5);
@@ -249,7 +249,7 @@
         .sort((a, b) => (b.due && b.due <= now) - (a.due && a.due <= now) || Math.abs(b.cur.IRT.balance) - Math.abs(a.cur.IRT.balance) || L.ALL_IDS.some(id => b.cur[id].balance) - L.ALL_IDS.some(id => a.cur[id].balance) || (a.last < b.last ? 1 : -1));
       return head(T('مشتری‌ها'), btn('old', T('طلب و بدهی قبلی')) + btn('people', T('افزودن گروهی')) + btn('person', T('مشتری تازه'), { cls: 'primary', icon: 'plus' })) +
         `<div class="filters"><input type="search" data-filter="q" value="${esc(filters.q)}" placeholder="${T('نام، تلفن یا یادداشت')}" aria-label="${T('جستجو')}"><select data-filter="side" aria-label="${T('نوع')}">${options([['', T('همه')], ['owes', T('بدهکار به من')], ['owed', T('طلبکار از من')], ['due', T('پیگیری دارد')]], filters.side)}</select></div>
-        <div id="results">${list.length ? `${debts(list)}<div class="card"><ul class="list">${list.map(personRow).join('')}</ul></div>` : `<div class="card empty"><p>${T('مشتری‌ای پیدا نشد. با ثبت معامله یا فیش، نام مشتری خودش اینجا می‌آید.')}</p></div>`}</div>`;
+        <div id="results">${list.length ? `${debts(list)}<div class="card"><ul class="list">${list.map(x => personRow(x, true)).join('')}</ul></div>` : `<div class="card empty"><p>${T('مشتری‌ای پیدا نشد. با ثبت معامله یا فیش، نام مشتری خودش اینجا می‌آید.')}</p></div>`}</div>`;
     },
 
     customer(key) {
@@ -259,7 +259,7 @@
       const used = L.ALL_IDS.filter(id => { const y = x.cur[id]; return y.old || y.bought || y.sold || y.received || y.paid; }), k = `data-key="${esc(key)}"`;
       const open = used.filter(id => x.cur[id].balance);
       const tel = L.toLatinDigits(x.phone).replace(/[^\d+]/g, ''), wa = L.intlPhone(x.phone);
-      return head(esc(x.name), btn('person', T('ویرایش'), { icon: 'edit', attrs: k }) + btn('share', T('ارسال صورت‌حساب'), { icon: 'share', attrs: k }) + btn('print', T('چاپ'), { icon: 'print' })) +
+      return head(esc(x.name), btn('person', T('ویرایش'), { icon: 'edit', attrs: k }) + btn('person-delete', T('حذف'), { cls: 'danger', attrs: k }) + btn('share', T('ارسال صورت‌حساب'), { icon: 'share', attrs: k }) + btn('print', T('چاپ'), { icon: 'print' })) +
         `<div class="stack"><section class="hero"><div><div class="label">${T('مانده تومان')} · ${status(b)}</div><div class="big">${num(Math.abs(b))} <small>${T('تومان')}</small></div></div></section>
         <div class="actions wrap no-print">${tel ? `<a class="btn" href="tel:${tel}">${icon(ICON.phone)}${T('تماس')}</a><a class="btn" href="https://wa.me/${wa}" target="_blank" rel="noopener">${icon(ICON.chat)}${T('واتساپ')}</a>` : ''}${btn('new', T('معامله'), { icon: 'plus', attrs: `data-name="${esc(x.name)}"` })}${btn('new', T('تبدیل'), { icon: 'plus', attrs: `data-kind="swap" data-name="${esc(x.name)}"` })}${btn('new', T('فیش'), { icon: 'plus', attrs: `data-kind="receipt" data-name="${esc(x.name)}"` })}</div>` +
         (x.due ? `<div class="notice line no-print"><span><b>${dayName(x.due)}</b> ${esc(x.dueText || T('پیگیری'))}</span>${btn('due-done', T('انجام شد'), { icon: 'check', attrs: k })}</div>` : '') +
@@ -372,12 +372,12 @@
     return `<section class="card debts"><header><h2>${T('جمع طلب و بدهی')}</h2></header><div class="scroll"><table><thead><tr><th>${T('ارز')}</th><th>${T('طلب من')}</th><th>${T('بدهی من')}</th></tr></thead><tbody>${ids.map(id => `<tr><td>${label(id)}</td><td>${num(sum(id, 1), sum(id, 1) ? 'good' : 'muted')}</td><td>${num(sum(id, -1), sum(id, -1) ? 'bad' : 'muted')}</td></tr>`).join('')}</tbody></table></div></section>`;
   }
 
-  function personRow(c) {
+  function personRow(c, tools) {
     const late = c.due && c.due <= L.today();
     const sub = c.due ? `${dayName(c.due)} · ${esc(c.dueText || T('پیگیری'))}` : c.last ? dayName(c.last) : digits(esc(c.phone)) || T('بدون معامله');
     // Every currency with a balance: first what the customer owes, then what the user owes.
     const sides = [1, -1].map(f => { const ids = L.ALL_IDS.filter(id => c.cur[id].balance * f > 0); return ids.length ? `<span>${status(f)}</span>` + ids.map(id => `<b class="${tone(f)}">${money(Math.abs(c.cur[id].balance), id)}</b>`).join('') : ''; }).join('');
-    return `<li><a class="row" href="#/c/${encodeURIComponent(c.key)}"><span class="avatar">${esc(Array.from(c.name)[0])}</span><span class="main"><b>${esc(c.name)}</b><span class="${late ? 'late' : ''}">${sub}</span></span><span class="side">${sides || `<span>${status(0)}</span>`}</span></a></li>`;
+    return `<li${tools ? ' class="with-edit"' : ''}><a class="row" href="#/c/${encodeURIComponent(c.key)}"><span class="avatar">${esc(Array.from(c.name)[0])}</span><span class="main"><b>${esc(c.name)}</b><span class="${late ? 'late' : ''}">${sub}</span></span><span class="side">${sides || `<span>${status(0)}</span>`}</span></a>${tools ? `<button type="button" class="btn icon no-print" data-act="person" data-key="${esc(c.key)}" aria-label="${T('ویرایش یا حذف {0}', esc(c.name))}">${icon(ICON.edit)}</button>` : ''}</li>`;
   }
 
   /* One bar a day for 14 days, oldest first in reading order. */
@@ -665,7 +665,7 @@
       <label class="field"><span>${T('یادداشت')}</span><textarea name="note" rows="3" maxlength="500">${esc(p.note)}</textarea></label>
       <label class="check"><input type="checkbox" name="hasDue" ${p.due ? 'checked' : ''}><span>${T('یادآوری پیگیری')}</span></label>
       <div id="due" class="stack" ${p.due ? '' : 'hidden'}>${dateFields(p.due || L.addDays(L.today(), 1), T('تاریخ پیگیری'))}${field(T('موضوع پیگیری'), 'dueText', p.dueText, 'maxlength="200"')}</div>
-      <p class="error" role="alert"></p><div class="actions"><button class="btn primary">${T('ذخیره')}</button></div></form>`);
+      <p class="error" role="alert"></p><div class="actions"><button class="btn primary">${T('ذخیره')}</button>${p.name ? btn('person-delete', T('حذف مشتری'), { cls: 'danger', attrs: `data-key="${esc(key)}"` }) : ''}</div></form>`);
   }
 
   function openPeople() {
@@ -802,6 +802,20 @@
     new: b => { const x = b.dataset, preset = {}; if (x.name) preset.customer = x.name; if (x.cur) preset.cur = x.cur; if (x.dir) preset.dir = x.dir; if (x.amount) preset.amount = +x.amount; openForm(x.kind || 'trade', null, preset); },
     edit: b => { const x = state[LISTS[b.dataset.kind]].find(y => y.n === +b.dataset.n); if (x) openForm(b.dataset.kind, x); },
     person: b => openPerson(b.dataset.key),
+    'person-delete': b => {
+      const c = data().people.find(x => x.key === b.dataset.key);
+      if (!c) return;
+      const gone = L.removePerson(copy(), c.name), open = L.ALL_IDS.filter(id => c.cur[id].balance), n = gone.trades.length, r = gone.receipts.length;
+      const text = [n || r ? T('{0} معامله و {1} فیش این مشتری هم پاک می‌شود و سود و صندوق‌ها از نو حساب می‌شود.', fmt(n), fmt(r)) : T('این مشتری معامله و فیشی ندارد که پاک شود.')]
+        .concat(open.length ? T('حسابش هنوز باز است: {0}.', open.map(id => `${money(Math.abs(c.cur[id].balance), id)} (${status(c.cur[id].balance)})`).join(lang === 'tr' ? ', ' : '، ')) : [])
+        .concat(gone.deals.length ? T('{0} تبدیل که طرف دیگری هم دارد می‌ماند و فقط نام این مشتری از آن برداشته می‌شود.', fmt(gone.deals.length)) : []).join('<br>');
+      confirmBox(T('حذف «{0}»', esc(c.name)), text, T('حذف مشتری'), () => {
+        const next = copy(), was = L.removePerson(next, c.name);
+        if (!commit(next)) return;
+        if (location.hash.startsWith('#/c/')) location.hash = '#/customers'; else render(true);
+        toast(T('حذف شد'), T('برگردان'), () => { if (commit(L.restorePerson(copy(), was))) render(true); });
+      });
+    },
     people: openPeople,
     old: b => openOld({ customer: b.dataset.name, cur: b.dataset.cur }),
     'old-delete': b => {

@@ -45,6 +45,10 @@ window.TR = {
   '{0} گرفتم': '{0} aldım', 'با مشتری و همکار': 'Müşteri ve ortak', 'فقط یک طرف': 'Tek taraf', 'از مشتری می‌گیرم': 'Müşteriden alıyorum', 'به مشتری می‌دهم': 'Müşteriye veriyorum', 'از همکار می‌گیرم': 'Ortaktan alıyorum', 'به همکار می‌دهم': 'Ortağa veriyorum',
   'در برابر': 'Karşılığı', 'عددها را چطور می‌نویسم': 'Nasıl yazıyorum', 'مبلغ کل': 'Toplam tutar', 'نرخ هر واحد': 'Birim kuru', 'همکار (اختیاری)': 'Ortak (isteğe bağlı)', 'تسویه با مشتری': 'Müşteri kapandı', 'تسویه با همکار': 'Ortak kapandı',
   'مقدار و هر دو مبلغ را با عدد بیشتر از صفر بنویسید.': 'Miktarı ve iki tutarı da sıfırdan büyük yazın.', 'سود به تومان': 'Toman olarak kâr', 'سود ارزی این ماه': 'Bu ayın döviz kârı', 'نرخ امروز {0} را بنویسید تا سود و هزینه آن به تومان هم حساب شود.': '{0} için bugünün kurunu yazın, kârı ve gideri toman olarak da hesaplansın.',
+  // removing a customer
+  'حذف مشتری': 'Müşteriyi sil', 'حذف «{0}»': '“{0}” silinsin mi?', 'ویرایش یا حذف {0}': '{0}: düzenle veya sil', 'این مشتری معامله و فیشی ندارد که پاک شود.': 'Bu müşterinin silinecek işlemi veya dekontu yok.',
+  '{0} معامله و {1} فیش این مشتری هم پاک می‌شود و سود و صندوق‌ها از نو حساب می‌شود.': 'Bu müşterinin {0} işlemi ve {1} dekontu da silinir, kâr ve kasalar yeniden hesaplanır.', 'حسابش هنوز باز است: {0}.': 'Hesabı hâlâ açık: {0}.',
+  '{0} تبدیل که طرف دیگری هم دارد می‌ماند و فقط نام این مشتری از آن برداشته می‌شود.': 'Başka tarafı da olan {0} takas kalır, yalnızca bu müşterinin adı çıkarılır.',
   // gold
   'طلا': 'Altın', 'گرم طلا': 'gram altın', 'طلا (گرم)': 'Altın (gram)', 'یک گرم طلا (تومان)': '1 gram altın (toman)',
   // expenses

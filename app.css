@@ -204,3 +204,4 @@ dialog .title h2 { font-size: 19px; }
 .big.wrap { white-space: normal; overflow-wrap: anywhere; }
 @media (max-width: 480px) { .seg.tabs { gap: 0; } .seg.tabs span { font-size: 13px; } }
 .spend .btn { flex: none; white-space: nowrap; }
+.with-edit { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px; }

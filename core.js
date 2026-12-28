@@ -406,6 +406,30 @@
     return s;
   }
 
+  /* Removes a customer with their trades and receipts. A deal that also has another person stays
+     for that one: only this name leaves it, and its side counts as settled. Gives back what was
+     there before, for restorePerson. */
+  function removePerson(state, name) {
+    const k = nameKey(name), is = v => nameKey(v) === k, gone = { people: [], trades: [], receipts: [], deals: [] };
+    const take = (list, test) => { const out = state[list].filter(test); state[list] = state[list].filter(x => !test(x)); return out; };
+    if (!k) return gone;
+    gone.people = take('people', p => is(p.name));
+    gone.receipts = take('receipts', r => is(r.customer));
+    const shared = t => t.side === 'deal' && [t.customer, t.partner].some(v => nameKey(v) && !is(v));
+    gone.trades = take('trades', t => (is(t.customer) || is(t.partner)) && !shared(t));
+    state.trades.filter(t => is(t.customer) || is(t.partner)).forEach(t => {
+      gone.deals.push(Object.assign({}, t));
+      if (is(t.customer)) Object.assign(t, { customer: '', settled: true }); else Object.assign(t, { partner: '', settled2: true });
+    });
+    return gone;
+  }
+  // Puts back only what was removed: other entries may have changed meanwhile.
+  function restorePerson(state, gone) {
+    const back = (list, items, id) => { const ids = new Set(items.map(id)); state[list] = state[list].filter(x => !ids.has(id(x))).concat(items); };
+    back('people', gone.people, p => nameKey(p.name)); back('receipts', gone.receipts, r => r.n); back('trades', gone.trades.concat(gone.deals), t => t.n);
+    return state;
+  }
+
   // Saves a customer's details. A new name is carried into all their entries.
   function savePerson(state, oldName, person) {
     const from = nameKey(oldName), to = nameKey(person.name), debts = {};
@@ -451,5 +475,5 @@
   }
   const toCsv = table => '\ufeff' + table.map(r => r.map(csvCell).join(',')).join('\r\n');
 
-  root.Ledger = { CURRENCIES, CUR_IDS, ALL_IDS, CALENDARS, emptyState, toLatinDigits, parseNum, guessNumber, cleanName, nameKey, intlPhone, isIso, addDays, toJalali, fromJalali, today, inOrder, compute, customers, inHand, byCity, gains, expenses, capital, daily, readBackup, savePerson, addPeople, setDebt, toCsv };
+  root.Ledger = { CURRENCIES, CUR_IDS, ALL_IDS, CALENDARS, emptyState, toLatinDigits, parseNum, guessNumber, cleanName, nameKey, intlPhone, isIso, addDays, toJalali, fromJalali, today, inOrder, compute, customers, inHand, byCity, gains, expenses, capital, daily, readBackup, savePerson, removePerson, restorePerson, addPeople, setDebt, toCsv };
 })(typeof window !== 'undefined' ? window : globalThis);
