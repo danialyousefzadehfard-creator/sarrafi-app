@@ -18,18 +18,19 @@ Work economically: grep for the function and read that part, not whole files.
 
 Rules
 - Release: raise `VERSION` in `sw.js`, or installed apps never update. New files go in its `FILES`.
-- A money rule changes only in `core.js`, with a test. Profit = amount x (sale rate - moving average cost), on sales only.
+- A money rule changes only in `core.js`, with a test. Profit = amount x (sale rate - cost), on sales only.
+- Purchases are never averaged together (the user asked for this): each is a lot in `compute().lots`. A sale takes the purchase picked in `lot` (its `n`, `OPENING` for the opening balance, 0 for automatic), then the newest ones; `from` on its row says which. Expenses and withdrawals take the oldest. `avg` only values what is left. The form `pair` saves a purchase and its sale as two such trades.
 - Customer balance = sold - bought - received + paid; positive means the customer owes the user.
 - Saved data has `v: 2`; `readBackup` also reads version 1. If the shape changes, raise `v` and keep reading the old ones.
 - New currency: one line in `CURRENCIES` (core.js) and its name in i18n.js. Its cash box and forms follow. Also raise `V` in sync.js. Gold is one of them, counted in grams (`unit`, `label`).
-- Each box has a book quantity (trades and moves) and an in-hand one (`inHand`: book less what customers owe). Moves never change the average cost; expenses lower net profit.
+- Each box has a book quantity (trades and moves) and an in-hand one (`inHand`: book less what customers owe). Expenses lower net profit.
 - A trade with `settled` counts as received and paid at once, so it leaves no customer balance.
-- `people[].debts` holds what was open before this ledger, by currency (positive: the customer owes the user). It counts in balances, boxes and capital, never in average cost or profit.
+- `people[].debts` holds what was open before this ledger, by currency (positive: the customer owes the user). It counts in balances, boxes and capital, never in cost or profit.
 - A new field on a saved entry: also raise `V` in sync.js, so that updated devices fetch everything again.
 - A swap is a trade with `side: 'swap'`: gives `amount` of `cur`, takes `amount2` of `cur2`, with optional `place`/`place2` and an optional toman `rate` (0 when empty). Rules are in `swap()` in core.js.
 - A deal is a trade with `side: 'deal'`: `amount` of `cur` passes between `customer` and `partner` (`dir` 'in': the customer gives it), against `amount2` (customer) and `amount3` (partner) of `cur2`. The gap is the `gain`, in `cur2`; `gains()` adds them up.
 - Every entry may have a `place` (city; swaps and deals also `place2`, for `cur2`). `byCity` splits what is in hand, never the book quantity, and must add up to `inHand`. The toman side of a trade has no city; toman receipts and moves may have one.
-- An expense is a move with `dir: 'expense'`; what it was for is its `note`, and `expenses()` groups by that. In toman it counts at average cost, else at today's rate, else its currency is in `unpriced`. One with `personal: true` is only counted, by day and month: it touches no box, capital or profit (the user asked for this).
+- An expense is a move with `dir: 'expense'`; what it was for is its `note`, and `expenses()` groups by that. In toman it counts at cost, else at today's rate, else its currency is in `unpriced`. One with `personal: true` is only counted, by day and month: it touches no box, capital or profit (the user asked for this).
 - Persian shows the Gregorian date beside the Solar Hijri one: use `both`, `dayBoth` and `monthName` for a date the user reads. Turkish shows Gregorian only.
 - Deleting always goes through `discard` (trash, one row per item, a shared `batch`) and comes back with `restore`; `tidy` drops rows after 30 days.
 - `counts` holds counted boxes (`real` against `book`, the in-hand quantity then). It changes no box; the optional correction is an ordinary move.
