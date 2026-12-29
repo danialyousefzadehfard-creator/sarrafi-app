@@ -315,11 +315,47 @@
     }
   };
 
+  /* ---------- the day and month reports ---------- */
+
+  const nameOr = s => s || T('بدون نام');
+  // Where a sold amount came from, as plain text.
+  const sellerOf = x => (x.seller ? x.seller : x.lot === L.OPENING ? T('موجودی اول') : x.paid && x.lot ? (state.trades.some(t => t.n === x.lot && t.side === 'buy') ? T('بدون نام') : T('تبدیل یا صندوق')) : T('هنوز خریده نشده'));
+  // One line a sale and purchase: bought from whom at what, sold to whom at what, and the profit.
+  const matchRow = x => row('trade', x.sale, 'sell', T('فروش'), money(x.qty, x.cur), `${T('از')} ${esc(sellerOf(x))} · ${T('خرید')} ${x.paid ? num(x.paid) : '—'}</span><span>${T('به')} ${esc(nameOr(x.buyer))} · ${T('فروش')} ${num(x.sold)}${x.bought && x.bought !== x.date ? `</span><span>${T('خرید در {0}', dayName(x.bought))}` : ''}`, x.profit === null ? T('نرخ اولیه؟') : signed(whole(x.profit)), `<span>${T('سود')}</span>`);
+  function dayData(from, to) {
+    const c = L.compute(state), within = x => x.date >= from && x.date <= to, rows = c.rows.filter(within);
+    return { c, sales: L.matched(c, from, to), buys: rows.filter(t => t.side === 'buy'), swaps: rows.filter(t => t.side === 'swap' || t.side === 'deal'), spent: c.moves.filter(m => m.dir === 'expense' && !m.personal && within(m)), days: L.daily(c, from, to) };
+  }
+  const leftOf = t => Math.max(0, Math.round((t.amount - t.out.reduce((a, o) => a + o.qty, 0)) * 1000) / 1000);
+  const addUp = (days, f) => days.reduce((a, d) => a + d[f], 0);
+
+  // The tables of a report as a PDF. It holds profits, so it is for the user and not for customers.
+  const MATCH = () => ({ title: T('خرید و فروش با سود'), head: [T('خریدم از'), T('نرخ خرید'), T('فروختم به'), T('نرخ فروش'), T('مقدار'), T('سود (تومان)')], widths: [23, 13, 23, 13, 19, 17] });
+  const matchCells = x => [[sellerOf(x)].concat(x.bought && x.bought !== x.date ? date(x.bought) : []), [x.paid ? fmt(x.paid) : '—'], [nameOr(x.buyer)], [fmt(x.sold)], [plainMoney(x.qty, x.cur)], [x.profit === null ? T('نرخ اولیه؟') : fmt(whole(x.profit))]];
+  const buySection = buys => ({ title: T('خریدها'), head: [T('خریدم از'), T('مقدار'), T('نرخ'), T('مبلغ (تومان)'), T('هنوز نفروخته‌ام')], widths: [26, 20, 14, 22, 20], rows: buys.map(t => [[nameOr(t.customer)], [plainMoney(t.amount, t.cur)], [fmt(t.rate)], [fmt(whole(t.total))], [leftOf(t) ? plainMoney(leftOf(t), t.cur) : '—']]) });
+  const swapText = t => (t.side === 'deal' ? T('{0} در برابر {1} با مشتری و {2} با همکار', plainMoney(t.amount, t.cur), plainMoney(t.amount2, t.cur2), plainMoney(t.amount3, t.cur2)) : T('{0} دادم، {1} گرفتم', plainMoney(t.amount, t.cur), plainMoney(t.amount2, t.cur2)));
+  const swapSection = swaps => ({ title: T('تبدیل‌ها'), head: [T('شرح'), T('طرف حساب'), T('سود ارزی'), T('سود (تومان)')], widths: [42, 26, 17, 17], rows: swaps.map(t => [[swapText(t)], [[t.customer, t.partner].filter(Boolean).join(' · ') || T('بدون نام')], [t.gain ? plainMoney(t.gain, t.cur2) : '—'], [t.profit ? fmt(whole(t.profit)) : '—']]) });
+  const spentSection = spent => ({ title: T('خرج کار'), head: [T('بابت'), T('مبلغ'), T('به تومان')], widths: [50, 25, 25], rows: spent.map(m => [[m.note || T('بدون توضیح')], [plainMoney(m.amount, m.cur)], [fmt(whole(m.cost))]]) });
+  const reportFoot = days => [`${T('سود معاملات')}: ${plainMoney(addUp(days, 'profit'), 'IRT')}`, `${T('خرج کار')}: ${plainMoney(addUp(days, 'expense'), 'IRT')}`, `${T('سود خالص')}: ${plainMoney(addUp(days, 'net'), 'IRT')}`];
+  const PRIVATE = () => T('فقط برای خودتان: سود و نام مشتری‌ها در این گزارش هست.');
+  function dayPdf(iso) {
+    const d = dayData(iso, iso), some = (list, make) => (list.length ? [make(list)] : []);
+    return savePdf({ title: `${T('گزارش روز')} ${date(iso)}`, lines: [greg(iso), PRIVATE()].filter(Boolean), foot: reportFoot(d.days), sections: some(d.sales, l => Object.assign(MATCH(), { rows: l.map(matchCells) })).concat(some(d.buys, buySection), some(d.swaps, swapSection), some(d.spent, spentSection)) }, `report-${iso}.pdf`);
+  }
+  function monthPdf() {
+    const { y, m } = month, from = cal().from(y, m, 1), to = cal().from(y, m, cal().length(y, m)), d = dayData(from, to), cell = v => [fmt(whole(v))];
+    const grouped = list => { const out = []; let day = ''; list.forEach(x => { if (x.date !== day) { day = x.date; const of = d.days.find(q => q.date === day); out.push({ band: `${date(day)}${greg(day) ? ' · ' + greg(day) : ''} — ${T('سود')} ${plainMoney(of ? of.profit : 0, 'IRT')}` }); } out.push(matchCells(x)); }); return out; };
+    const sections = [{ title: T('روز به روز'), head: [T('روز'), T('معامله'), T('خرید'), T('فروش'), T('سود'), T('هزینه'), T('خالص')], widths: [22, 9, 19, 19, 15, 13, 15], rows: d.days.map(q => [[date(q.date)], cell(q.count), cell(q.buy), cell(q.sell), cell(q.profit), cell(q.expense), cell(q.net)]) }];
+    if (d.sales.length) sections.push(Object.assign(MATCH(), { rows: grouped(d.sales) }));
+    if (d.swaps.length) sections.push(swapSection(d.swaps));
+    return savePdf({ title: `${T('گزارش ماه')} ${cal().months[m - 1]} ${plain.format(y)}`, lines: [`${both(from)} – ${both(to)}`, PRIVATE()], foot: reportFoot(d.days), sections }, `report-${from.slice(0, 7)}.pdf`);
+  }
+
   const pages = {
     home() {
       if (staff) return staffHome();
       const d = data(), { c, people } = d, now = L.today(), p = cal().parts(now);
-      let html = head(T('دفتر صرافی'));
+      let html = head(T('دفتر صرافی'), state.trades.length ? `<a class="btn" href="#/day">${T('گزارش امروز')}</a>` : '');
       if (broken) html += `<p class="notice">${T('داده‌های ذخیره‌شده روی این دستگاه خوانده نشد و دست‌نخورده مانده است. از بخش تنظیمات، فایل پشتیبان را برگردانید.')}</p><br>`;
       if (!state.trades.length && !state.receipts.length && !state.moves.length) {
         html += `<div class="card empty"><h2>${T('اولین معامله را ثبت کنید')}</h2><p>${T('سود، صندوق هر ارز و حساب مشتری‌ها خودکار حساب می‌شود. اگر از قبل ارز دارید، اول موجودی و نرخ خرید آن را در تنظیمات بنویسید.')}</p><div class="actions">${btn('new', T('ثبت معامله'), { cls: 'primary' })}${S.status().on ? '' : btn('sample', T('دیدن نمونه'))}</div></div><br>`;
@@ -411,16 +447,28 @@
       return fileHead(x, tab) + FILE[tab].html(x, p, d);
     },
 
+    // One day: what was bought from whom, sold to whom, at which rates, and what it made.
+    day(arg) {
+      const now = L.today(), iso = L.isIso(arg) ? arg : now, d = dayData(iso, iso), link = (by, title) => `<a class="btn" href="#/day/${L.addDays(iso, by)}">${title}</a>`, card = (title, body) => `<section class="card"><header><h2>${title}</h2></header><ul class="list">${body}</ul></section>`;
+      const empty = !d.sales.length && !d.buys.length && !d.swaps.length && !d.spent.length;
+      return head(T('گزارش روز'), (empty ? '' : btn('day-pdf', T('ذخیره PDF'), { cls: 'primary', icon: 'share', attrs: `data-day="${iso}"` })) + link(-1, T('روز قبل')) + (iso < now ? link(1, T('روز بعد')) : '') + `<a class="btn" href="#/reports">${T('گزارش ماه')}</a>`) +
+        `<div class="stack"><section class="hero"><div><div class="label">${T('سود خالص')} · ${dayBoth(iso)}</div><div class="big">${num(whole(addUp(d.days, 'net')))} <small>${T('تومان')}</small></div></div>
+        <dl><div><dt>${T('سود معاملات')}</dt><dd>${num(whole(addUp(d.days, 'profit')))}</dd></div><div><dt>${T('خرج کار')}</dt><dd>${num(whole(addUp(d.days, 'expense')))}</dd></div><div><dt>${T('جمع خرید')}</dt><dd>${num(whole(addUp(d.days, 'buy')))}</dd></div><div><dt>${T('جمع فروش')}</dt><dd>${num(whole(addUp(d.days, 'sell')))}</dd></div>${gainLine(d.c, iso, iso).replace(T('سود ارزی این ماه'), T('سود ارزی'))}</dl></section>
+        <form class="card no-print" data-day>${dateFields(iso, T('رفتن به روز'))}</form>` +
+        (empty ? `<div class="card empty"><p>${T('در این روز معامله‌ای نیست.')}</p></div>` : '') +
+        (d.sales.length ? card(T('خرید و فروش با سود'), d.sales.map(matchRow).join('')) : '') + (d.buys.length ? card(T('خریدهای این روز'), d.buys.map(t => tradeRow(t)).join('')) : '') + (d.swaps.length ? card(T('تبدیل‌ها'), d.swaps.map(t => tradeRow(t)).join('')) : '') + (d.spent.length ? card(T('خرج کار'), d.spent.map(moveRow).join('')) : '') + '</div>';
+    },
+
     reports() {
       if (!month) { const p = cal().parts(L.today()); month = { y: p.y, m: p.m }; }
-      const { y, m } = month, c = L.compute(state), days = L.daily(c, cal().from(y, m, 1), cal().from(y, m, cal().length(y, m)));
+      const { y, m } = month, c = L.compute(state), first = cal().from(y, m, 1), end = cal().from(y, m, cal().length(y, m)), days = L.daily(c, first, end), sales = L.matched(c, first, end).reverse();
       const F = ['count', 'buy', 'sell', 'profit', 'expense', 'net'], s = {};
       F.forEach(f => { s[f] = days.reduce((a, d) => a + d[f], 0); });
       const cells = d => F.map(f => `<td>${f === 'net' || f === 'profit' ? signed(whole(d[f])) : num(whole(d[f]))}</td>`).join('');
-      return head(T('گزارش ماه'), btn('month', T('ماه قبل'), { attrs: 'data-by="-1"' }) + btn('month', T('ماه بعد'), { attrs: 'data-by="1"' }) + btn('print', T('چاپ'), { icon: 'print' })) +
+      return head(T('گزارش ماه'), btn('month', T('ماه قبل'), { attrs: 'data-by="-1"' }) + btn('month', T('ماه بعد'), { attrs: 'data-by="1"' }) + (days.length ? btn('month-pdf', T('ذخیره PDF'), { cls: 'primary', icon: 'share' }) : '') + `<a class="btn" href="#/day">${T('گزارش روز')}</a>`) +
         `<div class="stack"><section class="hero"><div><div class="label">${T('سود خالص')} ${monthName(y, m)}</div><div class="big">${num(whole(s.net))} <small>${T('تومان')}</small></div></div>
         <dl><div><dt>${T('سود معاملات')}</dt><dd>${num(whole(s.profit))}</dd></div><div><dt>${T('خرج کار')}</dt><dd>${num(whole(s.expense))}</dd></div><div><dt>${T('تعداد معامله')}</dt><dd>${num(s.count)}</dd></div>${gainLine(c, cal().from(y, m, 1), cal().from(y, m, cal().length(y, m)))}</dl></section>` +
-        (days.length ? `<section class="card"><div class="scroll"><table><thead><tr><th>${T('روز')}</th><th>${T('معامله')}</th><th>${T('خرید')}</th><th>${T('فروش')}</th><th>${T('سود')}</th><th>${T('هزینه')}</th><th>${T('خالص')}</th></tr></thead><tbody>${days.map(d => `<tr><td>${date(d.date)}${lang === 'tr' ? '' : `<br><span class="small muted">${greg(d.date)}</span>`}</td>${cells(d)}</tr>`).join('')}</tbody><tfoot><tr><td>${T('جمع ماه')}</td>${cells(s)}</tr></tfoot></table></div></section>`
+        (days.length ? `<section class="card"><div class="scroll"><table><thead><tr><th>${T('روز')}</th><th>${T('معامله')}</th><th>${T('خرید')}</th><th>${T('فروش')}</th><th>${T('سود')}</th><th>${T('هزینه')}</th><th>${T('خالص')}</th></tr></thead><tbody>${days.map(d => `<tr><td><a class="daylink" href="#/day/${d.date}">${date(d.date)}</a>${lang === 'tr' ? '' : `<br><span class="small muted">${greg(d.date)}</span>`}</td>${cells(d)}</tr>`).join('')}</tbody><tfoot><tr><td>${T('جمع ماه')}</td>${cells(s)}</tr></tfoot></table></div><p class="small muted no-print">${T('روی هر روز بزنید تا ریز معاملاتش را ببینید و PDF بگیرید.')}</p></section>${sales.length ? `<section class="card"><header><h2>${T('خرید و فروش با سود')}</h2></header>${byDay(sales, matchRow, iso => signed(whole((days.find(d => d.date === iso) || { profit: 0 }).profit)))}</section>` : ''}`
           : `<div class="card empty"><p>${T('در این ماه معامله‌ای نیست.')}</p></div>`) + '</div>';
     },
 
@@ -461,7 +509,7 @@
     more() {
       const link = (to, title, text) => `<li><a class="row flat2" href="#/${to}"><span class="main"><b>${title}</b><span>${text}</span></span></a></li>`;
       if (staff) return head(T('بیشتر')) + `<div class="card"><ul class="list">${link('receipts', T('فیش‌ها'), T('دریافت و پرداخت مشتری‌ها'))}${link('trash', T('سطل زباله'), T('برگرداندن چیزهای حذف‌شده'))}${link('settings', T('تنظیمات'), T('زبان، ظاهر، قفل، حساب'))}</ul></div>`;
-      return head(T('بیشتر')) + `<div class="card"><ul class="list">${link('boxes', T('صندوق‌ها'), T('موجودی هر ارز، گردش و هزینه‌ها'))}${link('expenses', T('هزینه‌ها'), T('خرج هر روز و جمع هر ماه'))}${link('count', T('شمارش صندوق'), T('پول واقعی با دفتر یکی است؟'))}${link('receipts', T('فیش‌ها'), T('دریافت و پرداخت مشتری‌ها'))}${link('reports', T('گزارش ماه'), T('سود و هزینه هر روز'))}${link('trash', T('سطل زباله'), T('برگرداندن چیزهای حذف‌شده'))}${link('settings', T('تنظیمات و پشتیبان'), T('زبان، ظاهر، موجودی اول، پشتیبان'))}</ul></div>`;
+      return head(T('بیشتر')) + `<div class="card"><ul class="list">${link('boxes', T('صندوق‌ها'), T('موجودی هر ارز، گردش و هزینه‌ها'))}${link('expenses', T('هزینه‌ها'), T('خرج هر روز و جمع هر ماه'))}${link('count', T('شمارش صندوق'), T('پول واقعی با دفتر یکی است؟'))}${link('receipts', T('فیش‌ها'), T('دریافت و پرداخت مشتری‌ها'))}${link('day', T('گزارش روز'), T('از چه کسی خریدم، به چه کسی فروختم، چقدر سود'))}${link('reports', T('گزارش ماه'), T('سود و هزینه هر روز'))}${link('trash', T('سطل زباله'), T('برگرداندن چیزهای حذف‌شده'))}${link('settings', T('تنظیمات و پشتیبان'), T('زبان، ظاهر، موجودی اول، پشتیبان'))}</ul></div>`;
     },
 
     settings() {
@@ -625,6 +673,7 @@
       return { tab: 'customers', html: () => pages.customer(arg, part) };
     }
     if (name === 's') return { tab: 'customers', html: () => pages.statement(arg) };
+    if (name === 'day') return { tab: 'reports', html: () => pages.day(arg) };
     if (name === 'box') return { tab: 'boxes', html: () => pages.box(arg) };
     const tab = Object.prototype.hasOwnProperty.call(pages, name) && !['customer', 'box', 'statement'].includes(name) ? name : 'home';
     return { tab, html: pages[tab] };
@@ -1450,15 +1499,20 @@
   }
   async function pdf(key) {
     const d = data(), x = d.people.find(p => p.key === key), s = account(d.c, key), ids = (o, f) => L.ALL_IDS.filter(id => o[id] * f > 0).map(id => plainMoney(Math.abs(o[id]), id));
+    return savePdf({ title: `${T('صورت‌حساب')} ${x.name}`, lines: [`${both(s.from)} – ${both(s.to)}`], head: HEAD(), widths: [20, 34, 18, 18, 26],
+      rows: [[[''], [T('مانده قبلی')], [''], [''], owing(s.open)]].concat(s.lines.map(l => [[date(l.date), greg(l.date)].filter(Boolean), [describe(l, key)], ids(l.delta, 1).concat(''), ids(l.delta, -1).concat(''), owing(l.after)].map(c => (c.length > 1 ? c.filter(Boolean) : c)))),
+      foot: [`${T('مانده نهایی')}:`].concat(owing(s.close))
+    }, `statement-${s.to}.pdf`);
+  }
+  let making = false;
+  async function savePdf(doc, name) {
+    if (making) return;
+    making = true; toast(T('چند لحظه صبر کنید…'));
     try {
-      const file = new File([await window.Pdf.make({
-        rtl: lang !== 'tr', title: `${T('صورت‌حساب')} ${x.name}`, lines: [`${both(s.from)} – ${both(s.to)}`], head: HEAD(), widths: [20, 34, 18, 18, 26],
-        rows: [[[''], [T('مانده قبلی')], [''], [''], owing(s.open)]].concat(s.lines.map(l => [[date(l.date), greg(l.date)].filter(Boolean), [describe(l, key)], ids(l.delta, 1).concat(''), ids(l.delta, -1).concat(''), owing(l.after)].map(c => (c.length > 1 ? c.filter(Boolean) : c)))),
-        foot: [`${T('مانده نهایی')}:`].concat(owing(s.close)), page: (i, n) => T('صفحه {0} از {1}', fmt(i), fmt(n))
-      })], `statement-${s.to}.pdf`, { type: 'application/pdf' });
+      const file = new File([await window.Pdf.make(Object.assign({ rtl: lang !== 'tr', page: (i, n) => T('صفحه {0} از {1}', fmt(i), fmt(n)) }, doc))], name, { type: 'application/pdf' });
       if (navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file] }); return; } catch (e) { if (e.name === 'AbortError') return; } }
       download(file.name, file, 'application/pdf'); toast(T('فایل PDF ذخیره شد'));
-    } catch (e) { toast(T('PDF ساخته نشد. از دکمه چاپ استفاده کنید.')); }
+    } catch (e) { toast(T('PDF ساخته نشد. از دکمه چاپ استفاده کنید.')); } finally { making = false; }
   }
 
   /* ---------- counting the boxes ---------- */
@@ -1557,7 +1611,7 @@
   const actions = {
     'trash-back': b => { const next = copy(); L.restore(next, +b.dataset.n); if (commit(next)) { render(true); toast(T('برگشت')); } },
     'trash-empty': () => confirmBox(T('خالی کردن سطل زباله'), T('همه چیزهای داخل سطل برای همیشه پاک می‌شود.'), T('خالی کردن'), () => { if (commit(Object.assign(copy(), { trash: [] }))) render(); }),
-    pdf: b => pdf(b.dataset.key),
+    pdf: b => pdf(b.dataset.key), 'day-pdf': b => dayPdf(b.dataset.day), 'month-pdf': () => monthPdf(),
     'lock-set': () => openLock(), 'lock-off': () => confirmBox(T('برداشتن قفل'), T('برنامه بدون رمز باز می‌شود.'), T('برداشتن قفل'), () => { localStorage.removeItem(LOCK); render(true); }),
     'lock-forgot': () => showLock(true), 'lock-back': () => showLock(),
     new: b => { const x = b.dataset, preset = {}; if (x.name) preset.customer = x.name; if (x.cur) preset.cur = x.cur; if (x.dir) preset.dir = x.dir; if (x.amount) preset.amount = +x.amount; if (x.side) preset.side = x.side; if (x.lot) preset.lot = +x.lot; openForm(x.kind || 'trade', null, preset); },
@@ -1716,6 +1770,8 @@
       const box = x.closest('fieldset'), out = box.querySelector('.greg'), v = n => +box.querySelector(`[name=${n}]`).value;
       if (out) out.textContent = gregText(cal().from(v('jy'), v('jm'), v('jd')));
     }
+    const day = x.closest('form[data-day]');
+    if (day) { const iso = readDate(new FormData(day)); if (iso) location.hash = '#/day/' + iso; return; }
     const range = x.closest('form[data-range]');
     if (range) { const day = readDate(new FormData(range)); if (day) { ranges[range.dataset.range] = day; render(true); } return; }
     if (x.closest('#count')) { if (x.name === 'city') { countCity = x.value; render(true); } else previewCount(x.form); return; }

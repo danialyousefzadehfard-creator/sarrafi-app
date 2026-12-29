@@ -530,6 +530,18 @@
     return Array.from(map.values()).sort((a, b) => (a.date < b.date ? -1 : 1));
   }
 
+  /* Every sale of a period beside the purchase it came out of: from whom at which rate, to whom at
+     which rate, and what that part made. A sale out of two purchases gives two lines. The profits
+     add up to the sales' own; null where the cost is not known. */
+  function matched(c, from, to) {
+    const by = new Map(c.rows.map(t => [t.n, t])), out = [];
+    c.rows.filter(t => t.side === 'sell' && t.date >= from && t.date <= to).forEach(t => (t.from.length ? t.from : [{ n: 0, qty: t.amount, rate: 0 }]).forEach(l => {
+      const b = by.get(l.n);
+      out.push({ sale: t, lot: l.n, date: t.date, cur: t.cur, qty: l.qty, buyer: t.customer, sold: t.rate, seller: b && b.side === 'buy' ? b.customer : '', paid: t.profit === null ? 0 : l.say || l.rate, bought: l.date || '', profit: t.profit === null ? null : clean(l.qty * (t.total / t.amount - l.rate)) });
+    }));
+    return out;
+  }
+
   /* ---------- saved data and backup files: everything is checked, nothing is trusted ---------- */
 
   // Reads version 1 (no moves, people or rates) and version 2, and always gives version 2.
@@ -693,5 +705,5 @@
   }
   const toCsv = table => '\ufeff' + table.map(r => r.map(csvCell).join(',')).join('\r\n');
 
-  root.Ledger = { CURRENCIES, CUR_IDS, ALL_IDS, CALENDARS, emptyState, toLatinDigits, parseNum, guessNumber, cleanName, nameKey, intlPhone, isIso, addDays, toJalali, fromJalali, today, inOrder, compute, lotsFor, OPENING, amountFor, tomanOf, customers, inHand, byCity, gains, expenses, capital, daily, readBackup, savePerson, removePerson, discard, restore, tidy, history, statement, ages, AGES, GROUPS, aging, worth, profile, near, addPeople, setDebt, toCsv };
+  root.Ledger = { CURRENCIES, CUR_IDS, ALL_IDS, CALENDARS, emptyState, toLatinDigits, parseNum, guessNumber, cleanName, nameKey, intlPhone, isIso, addDays, toJalali, fromJalali, today, inOrder, compute, lotsFor, OPENING, amountFor, tomanOf, customers, inHand, byCity, gains, expenses, capital, daily, matched, readBackup, savePerson, removePerson, discard, restore, tidy, history, statement, ages, AGES, GROUPS, aging, worth, profile, near, addPeople, setDebt, toCsv };
 })(typeof window !== 'undefined' ? window : globalThis);
