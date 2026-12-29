@@ -29,6 +29,7 @@ Rules
 - A deal is a trade with `side: 'deal'`: `amount` of `cur` passes between `customer` and `partner` (`dir` 'in': the customer gives it), against `amount2` (customer) and `amount3` (partner) of `cur2`. The gap is the `gain`, in `cur2`; `gains()` adds them up.
 - Every entry may have a `place` (city; swaps and deals also `place2`, for `cur2`). `byCity` splits what is in hand, never the book quantity, and must add up to `inHand`. Toman is not split.
 - An expense is a move with `dir: 'expense'`; what it was for is its `note`, and `expenses()` groups by that. In toman it counts at average cost, else at today's rate, else its currency is in `unpriced`. One with `personal: true` is only counted, by day and month: it touches no box, capital or profit (the user asked for this).
+- Persian shows the Gregorian date beside the Solar Hijri one: use `both`, `dayBoth` and `monthName` for a date the user reads. Turkish shows Gregorian only.
 - Escape all user text with `esc()`. The CSP forbids inline styles and scripts.
 - Local first: `commit()` writes this device's copy, marks changed entries as pending, and `Sync` sends them later. Never make saving wait for the network.
 - One row per entry, id `trades/n<n>` or `people/<Sync.idOf(name)>`, `data` null once deleted. The server numbers rows with `rev`; the last one to arrive wins.

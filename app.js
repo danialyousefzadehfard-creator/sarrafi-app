@@ -67,6 +67,18 @@
   const money = (x, id) => `${num(x)} ${unit(id || 'IRT')}`;
   const date = iso => { const p = cal().parts(iso); return `${plain.format(p.d)} ${cal().months[p.m - 1]} ${plain.format(p.y)}`; };
   const dayName = iso => { const t = L.today(); return iso === t ? T('امروز') : iso === L.addDays(t, -1) ? T('دیروز') : iso === L.addDays(t, 1) ? T('فردا') : date(iso); };
+  // Persian also writes the Gregorian date beside its own; Turkish is Gregorian already.
+  const GREG = ['ژانویه', 'فوریه', 'مارس', 'آوریل', 'مه', 'ژوئن', 'ژوئیه', 'اوت', 'سپتامبر', 'اکتبر', 'نوامبر', 'دسامبر'];
+  const gregMonth = iso => `${GREG[+iso.slice(5, 7) - 1]} ${plain.format(+iso.slice(0, 4))}`;
+  const greg = iso => (lang === 'tr' ? '' : `${plain.format(+iso.slice(8, 10))} ${gregMonth(iso)}`);
+  const both = iso => [date(iso), greg(iso)].filter(Boolean).join(' · ');
+  const dayBoth = iso => { const name = dayName(iso); return name === date(iso) || lang === 'tr' ? [name, greg(iso)].filter(Boolean).join(' · ') : `${name} · ${both(iso)}`; };
+  function monthName(y, m) {
+    const name = `${cal().months[m - 1]} ${plain.format(y)}`;
+    if (lang === 'tr') return name;
+    const a = cal().from(y, m, 1), b = cal().from(y, m, cal().length(y, m));
+    return `${name} · ${a.slice(0, 4) === b.slice(0, 4) ? GREG[+a.slice(5, 7) - 1] : gregMonth(a)} – ${gregMonth(b)}`;
+  }
   const digits = s => String(s).replace(/\d/g, d => plain.format(+d));
   const status = b => (b > 0 ? T('بدهکار به من') : b < 0 ? T('طلبکار از من') : T('تسویه شده'));
   const icon = d => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
@@ -123,7 +135,7 @@
   function byDay(items, make, total) {
     let html = '', day = '';
     items.slice(0, limit).forEach(x => {
-      if (x.date !== day) { html += (day ? '</ul>' : '') + `<div class="day"><span>${dayName(x.date)}</span>${total ? `<b>${total(x.date)}</b>` : ''}</div><ul class="list">`; day = x.date; }
+      if (x.date !== day) { html += (day ? '</ul>' : '') + `<div class="day"><span>${dayBoth(x.date)}</span>${total ? `<b>${total(x.date)}</b>` : ''}</div><ul class="list">`; day = x.date; }
       html += make(x);
     });
     html += day ? '</ul>' : '';
@@ -181,7 +193,7 @@
       }
       const net = from => L.daily(c, from, now).reduce((a, x) => a + x.net, 0);
       const sum = f => people.reduce((a, x) => a + Math.max(f * x.cur.IRT.balance, 0), 0);
-      html += `<div class="stack"><section class="hero"><div><div class="label">${T('سود خالص امروز')} · ${date(now)}</div><div class="big">${num(net(now))} <small>${T('تومان')}</small></div></div>
+      html += `<div class="stack"><section class="hero"><div><div class="label">${T('سود خالص امروز')} · ${both(now)}</div><div class="big">${num(net(now))} <small>${T('تومان')}</small></div></div>
         <dl><div><dt>${T('سود خالص این ماه')}</dt><dd>${num(net(cal().from(p.y, p.m, 1)))}</dd></div><div><dt>${T('کل سرمایه')}</dt><dd>${num(L.capital(state, c))}</dd></div>
         <div><dt>${T('طلب من از مشتری‌ها')}</dt><dd>${num(sum(1))}</dd></div><div><dt>${T('بدهی من به مشتری‌ها')}</dt><dd>${num(sum(-1))}</dd></div>${gainLine(c, cal().from(p.y, p.m, 1), now)}</dl></section>`;
       if (c.missing) html += `<p class="notice">${T('{0} مورد بدون نرخ خرید است و سودش حساب نشده. نرخ خرید اولیه را در تنظیمات بنویسید.', fmt(c.missing))}</p>`;
@@ -224,7 +236,7 @@
       if (!month) { const p = cal().parts(L.today()); month = { y: p.y, m: p.m }; }
       const { y, m } = month, now = L.today(), c = L.compute(state), e = L.expenses(c, cal().from(y, m, 1), cal().from(y, m, cal().length(y, m)));
       return head(T('هزینه‌ها'), btn('month', T('ماه قبل'), { attrs: 'data-by="-1"' }) + btn('month', T('ماه بعد'), { attrs: 'data-by="1"' }) + spend()) +
-        `<div class="stack"><section class="hero"><div><div class="label">${T('هزینه')} ${cal().months[m - 1]} ${plain.format(y)}</div><div class="big wrap">${sums(e.sum)}</div></div>
+        `<div class="stack"><section class="hero"><div><div class="label">${T('هزینه')} ${monthName(y, m)}</div><div class="big wrap">${sums(e.sum)}</div></div>
         <dl><div><dt>${T('هزینه امروز')}</dt><dd>${sums(L.expenses(c, now, now).sum)}</dd></div><div><dt>${T('خرج کار')}</dt><dd>${sums(e.work)}</dd></div><div><dt>${T('خرج شخصی')}</dt><dd>${sums(e.personal)}</dd></div><div><dt>${T('جمع ماه به تومان')}</dt><dd>${num(e.cost)}</dd></div></dl></section>` +
         (c.unpriced.length ? `<div class="notice line"><span>${T('نرخ امروز {0} را بنویسید تا سود و هزینه آن به تومان هم حساب شود.', c.unpriced.map(cur).join(lang === 'tr' ? ', ' : '، '))}</span>${btn('rates', T('نرخ امروز'))}</div>` : '') +
         (e.list.length ? `<section class="card"><header><h2>${T('کجا خرج شد')}</h2></header><ul class="list">${e.kinds.map(k => `<li class="row flat2 kind"><span class="main"><b>${esc(k.name) || T('بدون توضیح')}</b><span>${k.personal ? T('شخصی') : T('کار')} · ${T('{0} بار', fmt(k.count))}</span></span><span class="side"><b>${sums(k.sum)}</b></span></li>`).join('')}</ul></section>
@@ -262,7 +274,7 @@
       return head(esc(x.name), btn('person', T('ویرایش'), { icon: 'edit', attrs: k }) + btn('person-delete', T('حذف'), { cls: 'danger', attrs: k }) + btn('share', T('ارسال صورت‌حساب'), { icon: 'share', attrs: k }) + btn('print', T('چاپ'), { icon: 'print' })) +
         `<div class="stack"><section class="hero"><div><div class="label">${T('مانده تومان')} · ${status(b)}</div><div class="big">${num(Math.abs(b))} <small>${T('تومان')}</small></div></div></section>
         <div class="actions wrap no-print">${tel ? `<a class="btn" href="tel:${tel}">${icon(ICON.phone)}${T('تماس')}</a><a class="btn" href="https://wa.me/${wa}" target="_blank" rel="noopener">${icon(ICON.chat)}${T('واتساپ')}</a>` : ''}${btn('new', T('معامله'), { icon: 'plus', attrs: `data-name="${esc(x.name)}"` })}${btn('new', T('تبدیل'), { icon: 'plus', attrs: `data-kind="swap" data-name="${esc(x.name)}"` })}${btn('new', T('فیش'), { icon: 'plus', attrs: `data-kind="receipt" data-name="${esc(x.name)}"` })}</div>` +
-        (x.due ? `<div class="notice line no-print"><span><b>${dayName(x.due)}</b> ${esc(x.dueText || T('پیگیری'))}</span>${btn('due-done', T('انجام شد'), { icon: 'check', attrs: k })}</div>` : '') +
+        (x.due ? `<div class="notice line no-print"><span><b>${dayBoth(x.due)}</b> ${esc(x.dueText || T('پیگیری'))}</span>${btn('due-done', T('انجام شد'), { icon: 'check', attrs: k })}</div>` : '') +
         (x.note ? `<p class="card pre no-print">${esc(x.note)}</p>` : '') +
         (open.length ? `<section class="card"><header><h2>${T('مانده‌ها')}</h2></header><ul class="list">${open.map(id => { const y = x.cur[id].balance; return `<li class="row flat"><span class="sign">${CUR[id].sign}</span><span class="main"><b>${money(Math.abs(y), id)}</b><span>${status(y)}</span></span>${btn('new', T('تسویه'), { cls: 'no-print', attrs: `data-kind="receipt" data-name="${esc(x.name)}" data-cur="${id}" data-dir="${y > 0 ? 'in' : 'out'}" data-amount="${Math.abs(y)}"` })}</li>`; }).join('')}</ul></section>` : '') +
         `<section class="card no-print"><header><h2>${T('طلب و بدهی قبلی')}</h2>${btn('old', T('افزودن'), { icon: 'plus', attrs: `data-name="${esc(x.name)}"` })}</header>${L.ALL_IDS.some(id => x.cur[id].old) ? `<ul class="list">${L.ALL_IDS.filter(id => x.cur[id].old).map(id => { const y = x.cur[id].old; return `<li><button type="button" class="row" data-act="old" data-name="${esc(x.name)}" data-cur="${id}"><span class="sign">${CUR[id].sign}</span><span class="main"><b>${money(Math.abs(y), id)}</b><span>${status(y)}</span></span><span class="side"><span>${T('ویرایش')}</span></span></button></li>`; }).join('')}</ul>` : `<p class="muted small">${T('اگر از قبل حسابی با این مشتری مانده، اینجا بنویسید.')}</p>`}</section>` +
@@ -278,9 +290,9 @@
       F.forEach(f => { s[f] = days.reduce((a, d) => a + d[f], 0); });
       const cells = d => F.map(f => `<td>${f === 'net' || f === 'profit' ? signed(d[f]) : num(d[f])}</td>`).join('');
       return head(T('گزارش ماه'), btn('month', T('ماه قبل'), { attrs: 'data-by="-1"' }) + btn('month', T('ماه بعد'), { attrs: 'data-by="1"' }) + btn('print', T('چاپ'), { icon: 'print' })) +
-        `<div class="stack"><section class="hero"><div><div class="label">${T('سود خالص')} ${cal().months[m - 1]} ${plain.format(y)}</div><div class="big">${num(s.net)} <small>${T('تومان')}</small></div></div>
+        `<div class="stack"><section class="hero"><div><div class="label">${T('سود خالص')} ${monthName(y, m)}</div><div class="big">${num(s.net)} <small>${T('تومان')}</small></div></div>
         <dl><div><dt>${T('سود معاملات')}</dt><dd>${num(s.profit)}</dd></div><div><dt>${T('خرج کار')}</dt><dd>${num(s.expense)}</dd></div><div><dt>${T('تعداد معامله')}</dt><dd>${num(s.count)}</dd></div>${gainLine(c, cal().from(y, m, 1), cal().from(y, m, cal().length(y, m)))}</dl></section>` +
-        (days.length ? `<section class="card"><div class="scroll"><table><thead><tr><th>${T('روز')}</th><th>${T('معامله')}</th><th>${T('خرید')}</th><th>${T('فروش')}</th><th>${T('سود')}</th><th>${T('هزینه')}</th><th>${T('خالص')}</th></tr></thead><tbody>${days.map(d => `<tr><td>${date(d.date)}</td>${cells(d)}</tr>`).join('')}</tbody><tfoot><tr><td>${T('جمع ماه')}</td>${cells(s)}</tr></tfoot></table></div></section>`
+        (days.length ? `<section class="card"><div class="scroll"><table><thead><tr><th>${T('روز')}</th><th>${T('معامله')}</th><th>${T('خرید')}</th><th>${T('فروش')}</th><th>${T('سود')}</th><th>${T('هزینه')}</th><th>${T('خالص')}</th></tr></thead><tbody>${days.map(d => `<tr><td>${date(d.date)}${lang === 'tr' ? '' : `<br><span class="small muted">${greg(d.date)}</span>`}</td>${cells(d)}</tr>`).join('')}</tbody><tfoot><tr><td>${T('جمع ماه')}</td>${cells(s)}</tr></tfoot></table></div></section>`
           : `<div class="card empty"><p>${T('در این ماه معامله‌ای نیست.')}</p></div>`) + '</div>';
     },
 
@@ -298,7 +310,7 @@
         ${accountCard()}
         <section class="card"><header><h2>${T('پشتیبان')}</h2></header><div class="stack">
           <p>${S.status().on ? T('داده‌ها هم روی این دستگاه است و هم در حساب شما. فایل پشتیبان یک نسخه اضافه برای احتیاط است.') : T('داده‌ها فقط در این مرورگر است و جایی فرستاده نمی‌شود. اگر حافظه مرورگر پاک شود یا دستگاه گم شود، فقط با فایل پشتیبان برمی‌گردد.')}</p>
-          <p class="muted small">${T('آخرین پشتیبان')}: ${L.isIso(last) ? date(last) : T('هنوز گرفته نشده')}</p>
+          <p class="muted small">${T('آخرین پشتیبان')}: ${L.isIso(last) ? both(last) : T('هنوز گرفته نشده')}</p>
           <div class="actions tools wrap">${btn('backup', T('گرفتن پشتیبان'), { cls: 'primary' })}${btn('restore', T('برگرداندن پشتیبان'))}</div>
           <div class="actions tools wrap">${btn('csv', T('اکسل معاملات'), { attrs: 'data-list="trades"' })}${btn('csv', T('اکسل فیش‌ها'), { attrs: 'data-list="receipts"' })}${btn('csv', T('اکسل صندوق'), { attrs: 'data-list="moves"' })}</div>
           <input type="file" id="file" accept=".json,application/json" hidden></div></section>
@@ -374,7 +386,7 @@
 
   function personRow(c, tools) {
     const late = c.due && c.due <= L.today();
-    const sub = c.due ? `${dayName(c.due)} · ${esc(c.dueText || T('پیگیری'))}` : c.last ? dayName(c.last) : digits(esc(c.phone)) || T('بدون معامله');
+    const sub = c.due ? `${[dayName(c.due), greg(c.due)].filter(Boolean).join(' · ')} · ${esc(c.dueText || T('پیگیری'))}` : c.last ? [dayName(c.last), greg(c.last)].filter(Boolean).join(' · ') : digits(esc(c.phone)) || T('بدون معامله');
     // Every currency with a balance: first what the customer owes, then what the user owes.
     const sides = [1, -1].map(f => { const ids = L.ALL_IDS.filter(id => c.cur[id].balance * f > 0); return ids.length ? `<span>${status(f)}</span>` + ids.map(id => `<b class="${tone(f)}">${money(Math.abs(c.cur[id].balance), id)}</b>`).join('') : ''; }).join('');
     return `<li${tools ? ' class="with-edit"' : ''}><a class="row" href="#/c/${encodeURIComponent(c.key)}"><span class="avatar">${esc(Array.from(c.name)[0])}</span><span class="main"><b>${esc(c.name)}</b><span class="${late ? 'late' : ''}">${sub}</span></span><span class="side">${sides || `<span>${status(0)}</span>`}</span></a>${tools ? `<button type="button" class="btn icon no-print" data-act="person" data-key="${esc(c.key)}" aria-label="${T('ویرایش یا حذف {0}', esc(c.name))}">${icon(ICON.edit)}</button>` : ''}</li>`;
@@ -385,7 +397,7 @@
     const from = L.addDays(now, -13), map = new Map(L.daily(c, from, now).map(d => [d.date, d]));
     const days = Array.from({ length: 14 }, (_, i) => map.get(L.addDays(from, i)) || { date: L.addDays(from, i), net: 0 });
     const max = Math.max(0, ...days.map(d => d.net)), min = Math.min(0, ...days.map(d => d.net)), span = max - min || 1;
-    const zero = max || min ? max / span * 100 : 100, text = d => `${dayName(d.date)}: ${fmt(d.net)}`;
+    const zero = max || min ? max / span * 100 : 100, text = d => `${dayBoth(d.date)}: ${fmt(d.net)}`;
     return `<section class="card"><header><h2>${T('سود خالص ۱۴ روز')}</h2><span class="small" id="readout" aria-live="polite">${text(days[13])}</span></header>
       <div class="bars">${days.map((d, i) => `<button type="button" data-act="bar" aria-label="${text(d)}" aria-pressed="${i === 13}"><span class="axis" data-top="${zero}"></span>${d.net ? `<i class="${d.net < 0 ? 'neg' : ''}" data-top="${d.net > 0 ? zero - d.net / span * 100 : zero}" data-height="${Math.max(Math.abs(d.net) / span * 100, 1)}"></i>` : ''}</button>`).join('')}</div>
       <div class="ends"><span>${date(from)}</span><span>${T('امروز')}</span></div></section>`;
@@ -439,11 +451,12 @@
 
   /* ---------- entry forms ---------- */
 
+  const gregText = iso => (iso ? `میلادی: ${greg(iso)}` : 'این ماه چنین روزی ندارد');
   function dateFields(iso, label) {
     const p = cal().parts(iso), now = cal().parts(L.today()).y, years = [];
     for (let y = Math.min(p.y, now - 5); y <= Math.max(p.y, now + 1); y++) years.push(y);
     const opts = (list, v, name) => list.map(x => `<option value="${x}" ${x === v ? 'selected' : ''}>${name(x)}</option>`).join('');
-    return `<fieldset><legend>${label}</legend><div class="date"><select name="jd" aria-label="${T('روز')}">${opts(Array.from({ length: 31 }, (_, i) => i + 1), p.d, plain.format)}</select><select name="jm" aria-label="${T('ماه')}">${opts(cal().months.map((_, i) => i + 1), p.m, i => cal().months[i - 1])}</select><select name="jy" aria-label="${T('سال')}">${opts(years, p.y, plain.format)}</select></div></fieldset>`;
+    return `<fieldset><legend>${label}</legend><div class="date"><select name="jd" aria-label="${T('روز')}">${opts(Array.from({ length: 31 }, (_, i) => i + 1), p.d, plain.format)}</select><select name="jm" aria-label="${T('ماه')}">${opts(cal().months.map((_, i) => i + 1), p.m, i => cal().months[i - 1])}</select><select name="jy" aria-label="${T('سال')}">${opts(years, p.y, plain.format)}</select></div>${lang === 'tr' ? '' : `<output class="small muted greg">${gregText(iso)}</output>`}</fieldset>`;
   }
   const readDate = f => cal().from(+f.get('jy'), +f.get('jm'), +f.get('jd'));
   const seg = (name, list, v, cls) => `<div class="seg ${cls || ''}">${list.map(([k, n]) => `<label><input type="radio" name="${name}" value="${k}" ${k === v ? 'checked' : ''}><span>${n}</span></label>`).join('')}</div>`;
@@ -747,7 +760,7 @@
 
   // Written for the customer, so it says nothing about the user's own profit.
   function statement(key) {
-    const c = data().people.find(x => x.key === key), lines = [T('صورت‌حساب {0}', c.name), date(L.today()), ''];
+    const c = data().people.find(x => x.key === key), lines = [T('صورت‌حساب {0}', c.name), both(L.today()), ''];
     L.ALL_IDS.forEach(id => { const b = c.cur[id].balance; if (b) lines.push(`${b > 0 ? T('بدهی شما') : T('طلب شما')}: ${fmt(Math.abs(b))} ${unit(id)}`); });
     if (lines.length === 3) lines.push(T('حساب تسویه است.'));
     return lines.join('\n');
@@ -902,6 +915,10 @@
     if (x.matches('input.n') && x.name !== 'ref') group(x, e);
     const typing = x.closest('#opening, form[data-kind=login]');
     if (typing) typing.dataset.dirty = '1';
+    if (x.matches('.date select')) {
+      const box = x.closest('fieldset'), out = box.querySelector('.greg'), v = n => +box.querySelector(`[name=${n}]`).value;
+      if (out) out.textContent = gregText(cal().from(v('jy'), v('jm'), v('jd')));
+    }
     if (x.dataset.filter) {
       filters[x.dataset.filter] = x.value; limit = 100;
       redrawResults();
