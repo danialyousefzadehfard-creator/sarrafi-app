@@ -214,3 +214,8 @@ dialog .title h2 { font-size: 19px; }
 #lock { width: 100vw; height: 100vh; height: 100dvh; max-width: none; max-height: none; margin: 0; border: 0; border-radius: 0; padding: 24px; background: var(--bg); color: var(--ink); } #lock::backdrop { background: var(--bg); }
 #lock form { max-width: 340px; margin: 12vh auto 0; display: grid; gap: 14px; justify-items: stretch; text-align: center; } #lock img { justify-self: center; border-radius: 16px; } #lock .field { text-align: start; }
 .with-edit .main b { white-space: normal; }
+.clip svg { width: 14px; height: 14px; vertical-align: -2px; }
+.photo { display: grid; gap: 8px; justify-items: start; } .thumb { border: 1px solid var(--line); border-radius: 13px; padding: 0; background: var(--sunk); overflow: hidden; } .thumb img { display: block; height: 110px; max-width: 100%; object-fit: contain; } .thumb.big { width: 100%; } .thumb.big img { width: 100%; height: auto; }
+.code { background: var(--sunk); border: 1px dashed var(--line); border-radius: 13px; padding: 16px; text-align: center; font-size: 19px; font-weight: 700; letter-spacing: .06em; white-space: normal; overflow-wrap: anywhere; user-select: all; }
+.staff .nav a:is([data-tab=customers], [data-tab=boxes], [data-tab=expenses], [data-tab=reports]) { display: none !important; }
+@media (max-width: 899px) { .staff .nav a[data-tab=receipts] { display: grid !important; } }

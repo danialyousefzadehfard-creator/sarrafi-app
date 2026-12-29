@@ -1,5 +1,5 @@
 # Runs every test in a throwaway headless browser profile. Needs only Windows and Chrome or Edge.
-param([switch]$Live, [int]$Port = 8766) # -Live: against the real server, with a throwaway account
+param([switch]$Live, [string]$Page = "index", [int]$Port = 8766) # -Live: against the real server, with a throwaway account. -Page more: the second half
 $app = Split-Path $PSScriptRoot
 $browser = "$env:ProgramFiles\Google\Chrome\Application\chrome.exe", "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe" | Where-Object { Test-Path $_ } | Select-Object -First 1
 $mime = @{ '.html' = 'text/html'; '.js' = 'text/javascript'; '.css' = 'text/css'; '.png' = 'image/png'; '.woff2' = 'font/woff2'; '.webmanifest' = 'application/manifest+json' }
@@ -7,9 +7,9 @@ $prof = Join-Path $env:TEMP "sarrafi-test-$PID-$Port"
 $server = New-Object Net.HttpListener
 $server.Prefixes.Add("http://localhost:$Port/")
 $server.Start()
-$chrome = Start-Process $browser -PassThru -ArgumentList "--headless=new --disable-gpu --no-first-run --remote-debugging-port=0 --user-data-dir=`"$prof`" http://localhost:$Port/tests/$(if ($Live) { 'live' } else { 'index' }).html"
+$chrome = Start-Process $browser -PassThru -ArgumentList "--headless=new --disable-gpu --no-first-run --remote-debugging-port=0 --user-data-dir=`"$prof`" http://localhost:$Port/tests/$(if ($Live) { "live" } else { $Page }).html"
 $result = $null
-$until = (Get-Date).AddSeconds(60)
+$until = (Get-Date).AddSeconds($(if ($Live) { 100 } else { 60 }))
 try {
   while (-not $result -and (Get-Date) -lt $until) {
     $wait = $server.GetContextAsync()
@@ -39,6 +39,6 @@ try {
   Start-Sleep -Milliseconds 500
   Remove-Item $prof -Recurse -Force -ErrorAction SilentlyContinue
 }
-if (-not $result) { 'NO RESULT within 60 s'; exit 1 }
+if (-not $result) { 'NO RESULT in time'; exit 1 }
 $result -split "`n" | Where-Object { $_ -notmatch '^ok' }
 if ($result -match '^ALL PASSED') { exit 0 } else { exit 1 }

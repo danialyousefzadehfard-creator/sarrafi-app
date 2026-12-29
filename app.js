@@ -1,13 +1,15 @@
 (function () {
   'use strict';
   const L = window.Ledger, S = window.Sync;
-  const P = 'sarrafi-ledger:', THEME = P + 'theme', BACKUP = P + 'last-backup', LANG = P + 'lang', LOCK = P + 'lock';
+  const P = 'sarrafi-ledger:', THEME = P + 'theme', BACKUP = P + 'last-backup', LANG = P + 'lang', LOCK = P + 'lock', RATES_AT = P + 'rates-at';
   const $ = s => document.querySelector(s);
   const view = $('#view'), dialog = $('#dialog'), toastBox = $('#toast');
   const CUR = Object.fromEntries([{ id: 'IRT', name: 'تومان', sign: 'ت' }].concat(L.CURRENCIES).map(c => [c.id, c]));
   const LISTS = { trade: 'trades', receipt: 'receipts', move: 'moves', count: 'counts' };
 
   let state = L.emptyState(), broken = false, stale = false, lang = 'fa';
+  // Signed in as staff: this device holds only what they entered, so no sum of it means anything.
+  let staff = false;
   let filters, month = null, installEvent = null, limit = 100, repeat = '';
   const resetFilters = () => { filters = { q: '', side: '', cur: '' }; limit = 100; };
   resetFilters();
@@ -24,14 +26,20 @@
 
   function load() {
     broken = false;
+    try { staff = S.status().staff; } catch (e) { staff = false; }
     // Unreadable data is never overwritten: saving stays off until the user acts.
     try { state = S.read(); } catch (e) { state = L.emptyState(); broken = true; }
   }
 
-  function commit(next) {
+  const photosOf = s => new Set([].concat(s.trades, s.receipts, s.moves, s.trash.map(t => t.item)).map(x => x.photo).filter(Boolean));
+
+  // Pictures that nothing points to any more go too, unless a backup is being put back.
+  function commit(next, keepPhotos) {
     if (broken) { toast(T('داده‌های ذخیره‌شده خوانده نشد؛ اول از تنظیمات پشتیبان را برگردانید.')); return false; }
     L.tidy(next, L.today());
     try { S.save(state, next); } catch (e) { toast(T('ذخیره نشد. حافظه مرورگر پر یا بسته است.')); return false; }
+    const used = photosOf(next), gone = keepPhotos ? [] : [...photosOf(state)].filter(id => !used.has(id));
+    if (gone.length) S.dropPhotos(gone).catch(() => { /* no storage for pictures here */ });
     state = next;
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
     return true;
@@ -85,7 +93,7 @@
   const icon = d => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
   const ICON = {
     plus: 'M12 5v14M5 12h14', close: 'M6 6l12 12M18 6 6 18', share: 'M12 15V4m-4 4 4-4 4 4M5 13v6h14v-6', print: 'M7 9V4h10v5M7 17H4v-8h16v8h-3M7 14h10v6H7z',
-    edit: 'M4 20h4L19 9l-4-4L4 16zM13 7l4 4', phone: 'M6 3h4l1.500 5-2.500 1.500a12 12 0 0 0 5.500 5.500L16 12.500l5 1.500v4a2 2 0 0 1-2 2A16 16 0 0 1 4 5a2 2 0 0 1 2-2z', chat: 'M4 20l1.500-4A8 8 0 1 1 8.500 19z', check: 'M5 12.500 10 17l9-10'
+    photo: 'M4 8h3l2-3h6l2 3h3v11H4zM12 16a3 3 0 1 0 0-6 3 3 0 0 0 0 6z', edit: 'M4 20h4L19 9l-4-4L4 16zM13 7l4 4', phone: 'M6 3h4l1.500 5-2.500 1.500a12 12 0 0 0 5.500 5.500L16 12.500l5 1.500v4a2 2 0 0 1-2 2A16 16 0 0 1 4 5a2 2 0 0 1 2-2z', chat: 'M4 20l1.500-4A8 8 0 1 1 8.500 19z', check: 'M5 12.500 10 17l9-10'
   };
 
   function toast(text, label, fn) {
@@ -106,12 +114,14 @@
 
   const btn = (act, label, o) => `<button type="button" class="btn ${(o && o.cls) || ''}" data-act="${act}" ${(o && o.attrs) || ''}>${o && o.icon ? icon(ICON[o.icon]) : ''}${label}</button>`;
   const head = (title, tools) => `<div class="head"><h1>${title}</h1><div class="tools">${tools || ''}</div></div>`;
+  // Whether an entry has a picture and, for the owner, which member of staff wrote it.
+  const marks = x => (x.photo ? ` <span class="clip no-print">${icon(ICON.photo)}</span>` : '') + (x.by && !staff ? `<span class="no-print"> · ${T('ثبت: {0}', esc(x.by))}</span>` : '');
   const row = (kind, x, tag, label, title, sub, side, under) => `<li><button type="button" class="row" data-act="edit" data-kind="${kind}" data-n="${x.n}">
-    <span class="tag ${tag}">${label}</span><span class="main"><b>${title}</b><span>${sub}</span></span><span class="side"><b>${side}</b>${under}</span></button></li>`;
+    <span class="tag ${tag}">${label}</span><span class="main"><b>${title}</b><span>${sub}${marks(x)}</span></span><span class="side"><b>${side}</b>${under}</span></button></li>`;
 
   const way = (a, b) => `${a} ${lang === 'tr' ? '→' : '←'} ${b}`;
   // Profit is never printed: a customer's page is also their statement.
-  const earned = t => t.gain ? `<span class="no-print ${tone(t.gain)}">${T('سود')} ${money(t.gain, t.cur2)}</span>` : t.profit === null ? `<span class="bad no-print">${T('نرخ اولیه؟')}</span>` : t.profit ? `<span class="no-print ${tone(t.profit)}">${T('سود')} ${num(t.profit)}</span>` : '';
+  const earned = t => staff ? '' : t.gain ? `<span class="no-print ${tone(t.gain)}">${T('سود')} ${money(t.gain, t.cur2)}</span>` : t.profit === null ? `<span class="bad no-print">${T('نرخ اولیه؟')}</span>` : t.profit ? `<span class="no-print ${tone(t.profit)}">${T('سود')} ${num(t.profit)}</span>` : '';
   const route = t => (t.place || t.place2 ? way(esc(t.place || '…'), esc(t.place2 || '…')) + ' · ' : '');
   const swapRow = t => row('trade', t, 'swap', T('تبدیل'), T('{0} دادم', money(t.amount, t.cur)), route(t) + esc(t.customer || T('بدون نام')), money(t.amount2, t.cur2), earned(t) || `<span>${T('گرفتم')}</span>`);
   // On the partner's page a deal shows the partner's amount and direction.
@@ -122,7 +132,7 @@
   function tradeRow(t, key) {
     if (t.side === 'swap') return swapRow(t);
     if (t.side === 'deal') return dealRow(t, key);
-    const p = t.side === 'buy' ? `<span>${T('تومان')}</span>` : t.profit === null ? `<span class="bad no-print">${T('نرخ اولیه؟')}</span>` : `<span class="no-print ${tone(t.profit)}">${T('سود')} ${num(t.profit)}</span>`;
+    const p = t.side === 'buy' ? `<span>${T('تومان')}</span>` : staff ? '' : t.profit === null ? `<span class="bad no-print">${T('نرخ اولیه؟')}</span>` : `<span class="no-print ${tone(t.profit)}">${T('سود')} ${num(t.profit)}</span>`;
     return row('trade', t, t.side, t.side === 'buy' ? T('خرید') : T('فروش'), money(t.amount, t.cur), `${T('نرخ')} ${num(t.rate)} · ${esc(t.customer || T('بدون نام'))}${t.place ? ' · ' + esc(t.place) : ''}`, num(t.total), p);
   }
   function receiptRow(r) {
@@ -184,8 +194,18 @@
 
   /* ---------- pages ---------- */
 
+  // What someone on the staff sees: their own entries and no sums.
+  function staffHome() {
+    const now = L.today(), mine = list => list.filter(x => x.date === now).length, line = syncText(), recent = newest(L.compute(state).rows.map(x => [tradeRow, x]).concat(state.receipts.map(x => [receiptRow, x])).map(([make, x]) => Object.assign({}, x, { make }))).slice(0, 15);
+    return head(T('دفتر صرافی')) + `<div class="stack">${broken ? `<p class="notice">${T('داده‌های ذخیره‌شده روی این دستگاه خوانده نشد. از حساب خارج و دوباره وارد شوید.')}</p>` : ''}<section class="hero"><div><div class="label">${T('ثبت‌های امروز من')} · ${both(now)}</div><div class="big">${num(mine(state.trades) + mine(state.receipts))}</div></div><p class="label" id="sync" role="status">${line}</p></section>
+      ${S.status().phase === 'signin' ? `<a class="btn" href="#/settings">${T('ورود')}</a>` : ''}
+      <div class="actions wrap">${btn('new', T('معامله'), { cls: 'primary', icon: 'plus' })}${btn('new', T('تبدیل'), { icon: 'plus', attrs: 'data-kind="swap"' })}${btn('new', T('فیش'), { icon: 'plus', attrs: 'data-kind="receipt"' })}</div>
+      <section class="card"><header><h2>${T('آخرین ثبت‌های من')}</h2></header>${recent.length ? byDay(recent, x => x.make(x)) : `<p class="muted">${T('هنوز چیزی ثبت نکرده‌اید.')}</p>`}</section></div>`;
+  }
+
   const pages = {
     home() {
+      if (staff) return staffHome();
       const d = data(), { c, people } = d, now = L.today(), p = cal().parts(now);
       let html = head(T('دفتر صرافی'));
       if (broken) html += `<p class="notice">${T('داده‌های ذخیره‌شده روی این دستگاه خوانده نشد و دست‌نخورده مانده است. از بخش تنظیمات، فایل پشتیبان را برگردانید.')}</p><br>`;
@@ -335,17 +355,18 @@
 
     more() {
       const link = (to, title, text) => `<li><a class="row flat2" href="#/${to}"><span class="main"><b>${title}</b><span>${text}</span></span></a></li>`;
+      if (staff) return head(T('بیشتر')) + `<div class="card"><ul class="list">${link('receipts', T('فیش‌ها'), T('دریافت و پرداخت مشتری‌ها'))}${link('trash', T('سطل زباله'), T('برگرداندن چیزهای حذف‌شده'))}${link('settings', T('تنظیمات'), T('زبان، ظاهر، قفل، حساب'))}</ul></div>`;
       return head(T('بیشتر')) + `<div class="card"><ul class="list">${link('boxes', T('صندوق‌ها'), T('موجودی هر ارز، گردش و هزینه‌ها'))}${link('expenses', T('هزینه‌ها'), T('خرج هر روز و جمع هر ماه'))}${link('count', T('شمارش صندوق'), T('پول واقعی با دفتر یکی است؟'))}${link('receipts', T('فیش‌ها'), T('دریافت و پرداخت مشتری‌ها'))}${link('reports', T('گزارش ماه'), T('سود و هزینه هر روز'))}${link('trash', T('سطل زباله'), T('برگرداندن چیزهای حذف‌شده'))}${link('settings', T('تنظیمات و پشتیبان'), T('زبان، ظاهر، موجودی اول، پشتیبان'))}</ul></div>`;
     },
 
     settings() {
       const last = pref(BACKUP), theme = pref(THEME) || 'auto', o = state.opening, val = x => (x ? fmt(x) : '');
       const radio = (name, list, v) => `<div class="seg">${list.map(([k, n]) => `<label><input type="radio" name="${name}" value="${k}" ${v === k ? 'checked' : ''}><span>${n}</span></label>`).join('')}</div>`;
-      return head(T('تنظیمات و پشتیبان')) + `<div class="stack">
+      return head(staff ? T('تنظیمات') : T('تنظیمات و پشتیبان')) + `<div class="stack">
         <section class="card"><header><h2>${T('زبان و ظاهر')}</h2></header><div class="stack">${radio('lang', [['fa', 'فارسی'], ['tr', 'Türkçe']], lang)}${radio('theme', [['auto', T('خودکار')], ['light', T('روشن')], ['dark', T('تیره')]], theme)}
           ${installEvent ? `<div>${btn('install', T('نصب روی این دستگاه'))}</div>` : `<p class="muted small">${T('برای نصب: در کروم از منوی مرورگر «نصب برنامه»، و در آیفون از دکمه اشتراک‌گذاری سافاری «Add to Home Screen» را بزنید.')}</p>`}</div></section>
         <section class="card"><header><h2>${T('قفل برنامه')}</h2></header><p class="muted">${lockData() ? T('روشن است.') : T('با یک رمز کوتاه، کسی که گوشی شما را بردارد حساب‌ها را نمی‌بیند.')}</p><div class="actions tools wrap">${btn('lock-set', lockData() ? T('عوض کردن رمز قفل') : T('گذاشتن قفل'))}${lockData() ? btn('lock-off', T('برداشتن قفل'), { cls: 'danger' }) : ''}</div></section>
-        ${accountCard()}
+        ${accountCard()}${staff ? '</div>' : `${staffCard()}
         <section class="card"><header><h2>${T('پشتیبان')}</h2></header><div class="stack">
           <p>${S.status().on ? T('داده‌ها هم روی این دستگاه است و هم در حساب شما. فایل پشتیبان یک نسخه اضافه برای احتیاط است.') : T('داده‌ها فقط در این مرورگر است و جایی فرستاده نمی‌شود. اگر حافظه مرورگر پاک شود یا دستگاه گم شود، فقط با فایل پشتیبان برمی‌گردد.')}</p>
           <p class="muted small">${T('آخرین پشتیبان')}: ${L.isIso(last) ? both(last) : T('هنوز گرفته نشده')}</p>
@@ -357,7 +378,7 @@
           <label class="field"><span>${T('موجودی {0}', T('تومان'))}</span><input class="n" inputmode="decimal" name="IRT" value="${val(o.IRT)}"></label>
           ${L.CUR_IDS.map(id => `<div class="pair"><label class="field"><span>${T('موجودی {0}', label(id))}</span><input class="n" inputmode="decimal" name="${id}-qty" value="${val(o[id].qty)}"></label><label class="field"><span>${T('نرخ خرید {0}', label(id))}</span><input class="n" inputmode="decimal" name="${id}-rate" value="${val(o[id].rate)}"></label></div>`).join('')}
           <p class="error" role="alert"></p><div><button class="btn primary">${T('ذخیره موجودی')}</button></div></form></section>
-        <section class="card"><header><h2>${T('پاک کردن')}</h2></header>${btn('wipe', T('پاک کردن همه داده‌ها'), { cls: 'danger' })}</section></div>`;
+        <section class="card"><header><h2>${T('پاک کردن')}</h2></header>${btn('wipe', T('پاک کردن همه داده‌ها'), { cls: 'danger' })}</section></div>`}`;
     }
   };
 
@@ -373,11 +394,45 @@
   function accountCard() {
     const s = S.status(), top = `<section class="card" id="account"><header><h2>${T('حساب و همگام‌سازی')}</h2></header>`;
     const out = btn('signout', T('خروج از حساب'));
-    if (s.on && s.phase !== 'signin') return top + `<div class="stack"><p><b class="num">${esc(s.email)}</b></p><p class="muted" id="sync" role="status">${syncText()}</p><div class="actions tools wrap">${btn('password', T('تغییر رمز'))}${out}</div></div></section>`;
+    if (s.on && s.phase !== 'signin') return top + `<div class="stack"><p><b class="num">${esc(s.email)}</b></p><p class="muted" id="sync" role="status">${syncText()}</p>
+      ${staff ? `<p>${T('همکار: {0}. فقط چیزهایی را می‌بینید که خودتان ثبت کرده‌اید.', esc(s.name))}</p>` : ''}<p class="muted small">${T('با کد بازیابی، اگر رمز را فراموش کنید باز هم به حساب می‌رسید. یک بار بسازید و جای امنی نگه دارید.')}</p>
+      <div class="actions tools wrap">${btn('recovery', T('ساخت کد بازیابی'))}${btn('password', T('تغییر رمز'))}${out}</div>${!staff && blank() ? `<div>${btn('join', T('کد همکاری دارم'))}</div>` : ''}</div></section>`;
     return top + `<form class="stack" data-kind="login" novalidate><p class="muted">${s.on ? syncText() : T('با یک حساب، همین دفتر روی گوشی و کامپیوتر یکی می‌شود. بدون اینترنت هم کار می‌کند.')}</p>
       ${field(T('ایمیل'), 'email', '', 'type="email" dir="ltr" maxlength="200"').replace('autocomplete="off"', 'autocomplete="username"')}
       ${field(T('رمز (حداقل ۸ حرف)'), 'password', '', 'type="password" dir="ltr" maxlength="70"').replace('autocomplete="off"', 'autocomplete="current-password"')}
-      <p class="error" role="alert"></p><div class="actions wrap"><button class="btn primary" value="in">${T('ورود')}</button>${s.on ? out : `<button class="btn" value="new">${T('ساخت حساب تازه')}</button>`}</div></form></section>`;
+      <p class="error" role="alert"></p><div class="actions wrap"><button class="btn primary" value="in">${T('ورود')}</button>${s.on ? out : `<button class="btn" value="new">${T('ساخت حساب تازه')}</button>`}</div><div>${btn('forgot', T('رمز را فراموش کرده‌ام'))}</div></form></section>`;
+  }
+  const blank = () => !['trades', 'receipts', 'moves', 'people', 'counts', 'trash'].some(l => state[l].length);
+
+  /* ---------- staff, for the owner ---------- */
+
+  const staffCard = () => (S.status().on && S.status().phase !== 'signin' ? `<section class="card"><header><h2>${T('همکارها')}</h2></header><div class="stack"><p class="muted">${T('همکار با گوشی خودش معامله و فیش ثبت می‌کند و به دفتر شما می‌آید. او سود، صندوق‌ها، مانده مشتری‌ها و ثبت‌های شما را نمی‌بیند؛ فقط نام مشتری‌ها را می‌بیند.')}</p><div id="staff"></div><div>${btn('invite', T('افزودن همکار'), { icon: 'plus' })}</div></div></section>` : '');
+  async function fillStaff() {
+    let html = '';
+    try { html = (await S.staff()).map(x => `<li class="row flat2 kind"><span class="main"><b>${esc(x.name)}</b></span>${btn('dismiss', T('قطع دسترسی'), { cls: 'danger', attrs: `data-member="${esc(x.member)}" data-name="${esc(x.name)}"` })}</li>`).join(''); } catch (e) { html = `<li class="muted small">${why(e)}</li>`; }
+    const box = $('#staff');
+    if (box) box.innerHTML = html && `<ul class="list">${html}</ul>`;
+  }
+  const appLink = () => location.origin + location.pathname;
+  // A code to keep or to send. The text goes with it when it is shared.
+  const showCode = (title, code, html, text) => { shared = text; show(`<form>${titleBar(title)}<p class="code num" dir="ltr">${esc(code)}</p>${html}<div class="actions">${btn('share-code', T('کپی یا ارسال'), { cls: 'primary', icon: 'share' })}${btn('close', T('بستن'))}</div></form>`); };
+  let shared = '';
+
+  async function join(form) {
+    const say = s => { form.querySelector('.error').textContent = s; }, name = L.cleanName(form.elements.name.value), code = L.toLatinDigits(form.elements.code.value).trim();
+    if (!name || !code) { say(T('نام و کد را بنویسید.')); return; }
+    if (signing) return;
+    signing = true; say(T('چند لحظه صبر کنید…'));
+    try { await S.join(code, name.slice(0, 60)); dialog.close(); load(); location.hash = '#/'; render(); toast(T('به دفتر همکارتان وصل شدید.')); } catch (e) { say(why(e)); } finally { signing = false; }
+  }
+  async function recover(form) {
+    const say = s => { form.querySelector('.error').textContent = s; }, v = n => form.elements[n].value.trim();
+    if (signing) return;
+    if (!/^\S+@\S+\.\S+$/.test(v('email'))) { say(T('ایمیل را درست بنویسید.')); return; }
+    if (form.elements.password.value.length < 8) { say(T('رمز باید حداقل ۸ حرف باشد.')); return; }
+    signing = true; say(T('چند لحظه صبر کنید…'));
+    try { await S.recover(v('email'), v('code'), form.elements.password.value); } catch (e) { say(why(e)); return; } finally { signing = false; }
+    await login(form, false);
   }
   const WHY = {
     offline: () => T('به سرور وصل نشد. اینترنت را ببینید و دوباره بزنید.'), invalid_credentials: () => T('ایمیل یا رمز درست نیست.'),
@@ -385,7 +440,8 @@
     weak_password: () => T('رمز ضعیف است؛ رمز بلندتری انتخاب کنید.'), same_password: () => T('رمز تازه باید با رمز قبلی فرق داشته باشد.'),
     email_address_invalid: () => T('ایمیل را درست بنویسید.'), validation_failed: () => T('ایمیل را درست بنویسید.'),
     over_request_rate_limit: () => T('تعداد تلاش زیاد بود؛ چند دقیقه بعد دوباره بزنید.'),
-    other_account: () => T('داده‌های این دستگاه برای حساب دیگری است. اول از آن حساب خارج شوید.')
+    bad_code: () => T('این کد درست نیست یا قبلاً استفاده شده.'), has_ledger: () => T('این حساب خودش دفتر دارد. همکار باید با یک حساب تازه و خالی وارد شود.'), not_allowed: () => T('این حساب اجازه این کار را ندارد.'),
+    no_rates: () => T('نرخ بازار الان در دسترس نیست؛ کمی بعد دوباره بزنید.'), other_account: () => T('داده‌های این دستگاه برای حساب دیگری است. اول از آن حساب خارج شوید.')
   };
   const why = e => (WHY[e.code] || (() => T('انجام نشد؛ کمی بعد دوباره بزنید.')))();
 
@@ -399,7 +455,7 @@
     signing = true; say(T('چند لحظه صبر کنید…'));
     try {
       const s = await S.signIn(email, password, isNew);
-      const done = keep => { delete form.dataset.dirty; s.join(keep); load(); if (dialog.open) dialog.close(); render(); toast(T('وارد شدید؛ همگام‌سازی خودکار است.')); };
+      const done = keep => { delete form.dataset.dirty; s.join(keep); load(); if (dialog.open) dialog.close(); render(); autoRates(); toast(T('وارد شدید؛ همگام‌سازی خودکار است.')); };
       // A new account simply takes what is on the device. With an existing one, the user decides.
       if (!s.extra || s.fresh) done(true);
       else {
@@ -454,6 +510,7 @@
     const path = location.hash.replace(/^#\/?/, ''), at = path.indexOf('/'), name = at < 0 ? path || 'home' : path.slice(0, at);
     let arg = '';
     try { arg = decodeURIComponent(at < 0 ? '' : path.slice(at + 1)); } catch (e) { /* a broken link shows "not found" */ }
+    if (staff) { const tab = ['trades', 'receipts', 'trash', 'more', 'settings'].includes(name) ? name : 'home'; return { tab, html: pages[tab] }; }
     if (name === 'c') return { tab: 'customers', html: () => pages.customer(arg) };
     if (name === 's') return { tab: 'customers', html: () => pages.statement(arg) };
     if (name === 'box') return { tab: 'boxes', html: () => pages.box(arg) };
@@ -477,12 +534,15 @@
   function render(keepScroll) {
     const { tab, html } = currentPage();
     stale = false;
+    document.body.classList.toggle('staff', staff);
     view.innerHTML = html();
+    if ($('#staff')) fillStaff();
     view.querySelectorAll('[data-top]').forEach(el => { el.style.top = el.dataset.top + '%'; if (el.dataset.height) el.style.height = el.dataset.height + '%'; });
     document.querySelectorAll('.nav a').forEach(a => {
       if (a.dataset.tab === tab || a.dataset.tab === UNDER[tab]) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
     });
-    $('#names').innerHTML = data().people.map(c => `<option value="${esc(c.name)}">`).join('');
+    const names = data().people.map(c => c.name);
+    $('#names').innerHTML = [...new Set(names.concat(staff ? S.status().names : []))].map(n => `<option value="${esc(n)}">`).join('');
     if (!keepScroll) window.scrollTo(0, 0);
   }
 
@@ -522,13 +582,57 @@
   const check = (name, label, on) => `<label class="check"><input type="checkbox" name="${name}" ${on ? 'checked' : ''}><span>${label}</span></label>`;
   const titleBar = text => `<div class="title"><h2 id="dialog-title">${text}</h2><button type="button" class="btn icon" data-act="close" aria-label="${T('بستن')}">${icon(ICON.close)}</button></div>`;
 
+  /* ---------- a picture on an entry ---------- */
+
+  // What was chosen in the open form: nothing yet, { blob }, 'none' (taken off) or 'wait'.
+  let picked = null, pictureUrl = '';
+  const photoField = item => `<div class="photo" data-id="${(item && item.photo) || ''}"><button type="button" class="thumb" data-act="photo-big" aria-label="${T('بزرگ کردن عکس')}" hidden><img alt=""></button><div class="actions wrap"><button type="button" class="btn" data-act="photo-pick">${icon(ICON.photo)}<span>${T('عکس رسید')}</span></button>${btn('photo-off', T('برداشتن عکس'), { cls: 'danger', attrs: 'hidden' })}</div><input type="file" class="photo-file" accept="image/*" hidden><span class="small muted" role="status"></span></div>`;
+  async function paintPhoto() {
+    const box = dialog.querySelector('.photo');
+    if (!box) return;
+    const id = box.dataset.id, was = picked, has = picked ? !!picked.blob : !!id, say = s => { box.querySelector('[role=status]').textContent = s; };
+    let blob = picked && picked.blob;
+    box.querySelector('[data-act=photo-off]').hidden = !has;
+    box.querySelector('.thumb').hidden = true; say(picked === 'wait' ? T('چند لحظه صبر کنید…') : '');
+    if (has && !blob) { say(T('عکس در حال باز شدن…')); try { blob = await S.getPhoto(id); say(''); } catch (e) { say(e.code === 'offline' ? T('عکس روی این دستگاه نیست؛ با اینترنت باز می‌شود.') : T('عکس پیدا نشد. شاید هنوز از دستگاه دیگر نرسیده.')); } }
+    if (!blob || !box.isConnected || picked !== was) return;
+    URL.revokeObjectURL(pictureUrl); pictureUrl = URL.createObjectURL(blob);
+    box.querySelector('img').src = pictureUrl; box.querySelector('.thumb').hidden = false;
+  }
+  // Small enough to send on a weak connection and still readable.
+  async function shrink(file) {
+    const img = await createImageBitmap(file, { imageOrientation: 'from-image' });
+    for (let side = 1400, q = 0.72; side >= 500; side -= 300, q -= 0.08) {
+      const f = Math.min(1, side / Math.max(img.width, img.height)), c = document.createElement('canvas'), x = c.getContext('2d');
+      c.width = Math.max(1, Math.round(img.width * f)); c.height = Math.max(1, Math.round(img.height * f));
+      x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(img, 0, 0, c.width, c.height);
+      const blob = await new Promise(ok => c.toBlob(ok, 'image/jpeg', q));
+      if (blob && blob.size < 400000) return blob;
+    }
+    throw new Error('size');
+  }
+  async function pickPhoto(file) {
+    const box = dialog.querySelector('.photo'), was = picked;
+    picked = 'wait'; paintPhoto();
+    let next = was, ok = true;
+    try { next = { blob: await shrink(file) }; } catch (e) { ok = false; }
+    if (!box.isConnected) return;
+    picked = next; paintPhoto();
+    if (!ok) box.querySelector('[role=status]').textContent = T('این عکس باز نشد؛ عکس دیگری انتخاب کنید.');
+  }
+  // Fields that the form itself does not have: the picture, and who wrote the entry.
+  const extras = (item, was) => Object.assign(item, { photo: picked && picked.blob ? newN().toString(36) + Math.random().toString(36).slice(2, 10) : picked === 'none' ? '' : (was && was.photo) || '', by: was ? was.by || '' : staff ? S.status().name : '' });
+  function savePicture(item) { if (picked && picked.blob) S.savePhoto(item.photo, picked.blob).catch(() => toast(T('ثبت شد ولی عکس روی این دستگاه ذخیره نشد.'))); }
+
   function show(html) {
+    picked = null;
     dialog.innerHTML = html;
+    paintPhoto();
     if (!dialog.open) dialog.showModal();
     dialog.scrollTop = 0;
   }
 
-  const kinds = () => ({ trade: T('معامله'), swap: T('تبدیل'), receipt: T('فیش'), expense: T('هزینه'), move: T('صندوق'), old: T('مانده قبلی') });
+  const kinds = () => staff ? { trade: T('معامله'), swap: T('تبدیل'), receipt: T('فیش') } : ({ trade: T('معامله'), swap: T('تبدیل'), receipt: T('فیش'), expense: T('هزینه'), move: T('صندوق'), old: T('مانده قبلی') });
 
   /* What was open with a customer before this ledger. With a customer and a currency that
      already have one, it opens that one for editing. */
@@ -563,10 +667,10 @@
 
   /* Two kinds in one tab: a deal between a customer and a partner, and a plain swap with one side. */
   function openSwap(item, preset) {
-    const x = item || Object.assign({ date: L.today(), side: 'deal', dir: 'in', customer: '' }, preset && preset.side === 'swap' ? { cur: 'USDT', cur2: 'TRY' } : { cur: 'USD', cur2: 'USDT' }, preset), deal = x.side === 'deal';
+    const x = item || Object.assign({ date: L.today(), side: staff ? 'swap' : 'deal', dir: 'in', customer: '' }, staff || (preset && preset.side === 'swap') ? { cur: 'USDT', cur2: 'TRY' } : { cur: 'USD', cur2: 'USDT' }, preset), deal = x.side === 'deal';
     const pick = (title, name, v, list) => `<label class="field"><span>${title}</span><select name="${name}">${options(list || L.CUR_IDS.map(id => [id, label(id)]), v)}</select></label>`;
     const names = 'list="names" maxlength="80"';
-    show(`<form novalidate data-kind="swap" data-side="${x.side}" data-n="${item ? item.n : ''}" data-new="${item ? '' : newN()}">${titleBar(item ? T('ویرایش {0}', T('تبدیل')) : T('ثبت تازه'))}${item ? '' : seg('kind', Object.entries(kinds()), 'swap', 'tabs') + seg('mode', [['deal', T('با مشتری و همکار')], ['swap', T('فقط یک طرف')]], x.side)}
+    show(`<form novalidate data-kind="swap" data-side="${x.side}" data-n="${item ? item.n : ''}" data-new="${item ? '' : newN()}">${titleBar(item ? T('ویرایش {0}', T('تبدیل')) : T('ثبت تازه'))}${item ? '' : seg('kind', Object.entries(kinds()), 'swap', 'tabs') + (staff ? '' : seg('mode', [['deal', T('با مشتری و همکار')], ['swap', T('فقط یک طرف')]], x.side))}
       ${deal ? `${seg('dir', [['in', T('از مشتری می‌گیرم')], ['out', T('به مشتری می‌دهم')]], x.dir)}
       <div class="pair">${field(T('مقدار'), 'amount', exact(x.amount), N)}${pick(T('ارز'), 'cur', x.cur)}</div>
       <div class="pair">${pick(T('در برابر'), 'cur2', x.cur2)}${pick(T('عددها را چطور می‌نویسم'), 'by', 'total', [['total', T('مبلغ کل')], ['rate', T('نرخ هر واحد')]])}</div>
@@ -580,9 +684,9 @@
       <div class="pair">${city(T('کجا می‌دهم (اختیاری)'), 'place', x.place)}${city(T('کجا می‌گیرم (اختیاری)'), 'place2', x.place2)}</div>
       ${field(T('مشتری (اختیاری)'), 'customer', x.customer, names)}
       ${seg('settled', [['', T('می‌ماند به حساب')], ['1', T('همان‌جا تسویه شد')]], x.settled ? '1' : '')}
-      ${field(T('نرخ تومانی ارزی که می‌دهم (اختیاری)'), 'rate', exact(x.rate), N)}`}
+      ${staff ? `<input type="hidden" name="rate" value="${exact(x.rate)}">` : field(T('نرخ تومانی ارزی که می‌دهم (اختیاری)'), 'rate', exact(x.rate), N)}`}
       ${places()}<div class="pair">${field(T('۴ رقم آخر رسید (اختیاری)'), 'ref', digits(x.ref || ''), 'class="n" inputmode="numeric" maxlength="4"')}${field(T('توضیح'), 'note', x.note, 'maxlength="200"')}</div>
-      ${dateFields(x.date, T('تاریخ'))}<p class="error" role="alert"></p>
+      ${photoField(item)}${dateFields(x.date, T('تاریخ'))}<p class="error" role="alert"></p>
       <div class="actions"><button class="btn primary">${T('ذخیره')}</button>${item ? btn('delete', T('حذف'), { cls: 'danger', attrs: `data-kind="trade" data-n="${item.n}"` }) : ''}</div></form>`);
     previewSwap();
     if (!item) dialog.querySelector('[name=amount]').focus();
@@ -624,19 +728,21 @@
     const c = L.compute(next), t = c.rows.find(x => x.n === n), alike = item.cur === item.cur2, up = item.amount2 >= item.amount;
     // The dearer currency is the one counted by ones, as people quote it.
     const one = (a, b, r) => `${money(1, a)} = <span class="num">${exact(r)}</span> ${unit(b)}`;
-    $('#sum').innerHTML = (alike ? line(T('تفاوت'), `${signed(item.amount2 - item.amount)} ${unit(item.cur)}`) : line(T('نرخ تبدیل'), up ? one(item.cur, item.cur2, item.amount2 / item.amount) : one(item.cur2, item.cur, item.amount / item.amount2))) +
+    $('#sum').innerHTML = (alike ? line(T('تفاوت'), `${signed(item.amount2 - item.amount)} ${unit(item.cur)}`) : line(T('نرخ تبدیل'), up ? one(item.cur, item.cur2, item.amount2 / item.amount) : one(item.cur2, item.cur, item.amount / item.amount2))) + (staff ? '' :
       line(T('سود'), alike && t.profit === null ? '—' : t.profit === null ? T('نرخ خرید معلوم نیست') : !alike && !item.rate ? T('بعد از فروش {0} معلوم می‌شود', cur(item.cur2)) : `${signed(t.profit)} ${T('تومان')}`) +
-      [...new Set([item.cur, item.cur2])].map(id => line(T('صندوق {0} بعد از ثبت', cur(id)), num(c.cash[id].qty, c.cash[id].qty < 0 ? 'bad' : ''))).join('');
+      [...new Set([item.cur, item.cur2])].map(id => line(T('صندوق {0} بعد از ثبت', cur(id)), num(c.cash[id].qty, c.cash[id].qty < 0 ? 'bad' : ''))).join(''));
   }
 
   function saveSwap(form) {
     const { error, item } = readSwap(form), old = +form.dataset.n, n = old || +form.dataset.new, say = s => { form.querySelector('.error').textContent = s; };
     say(error);
     if (error) return;
+    if (picked === 'wait') { say(T('عکس هنوز آماده نشده؛ چند لحظه بعد دوباره بزنید.')); return; }
     const next = copy(), at = next.trades.findIndex(x => x.n === n);
     if (old && at < 0) { say(T('این مورد دیگر وجود ندارد.')); return; }
+    extras(item, next.trades[at]);
     if (at >= 0) next.trades[at] = Object.assign(item, { n }); else { next.seq = n; next.trades.push(Object.assign(item, { n })); }
-    if (commit(next)) { dialog.close(); render(true); toast(T('ذخیره شد')); }
+    if (commit(next)) { savePicture(item); dialog.close(); render(true); toast(T('ذخیره شد')); }
   }
 
   /* An expense is a move out of a box. The buttons write what it was for: words used before
@@ -651,7 +757,7 @@
       ${field(T('مبلغ'), 'amount', exact(x.amount), N)}${seg('cur', L.ALL_IDS.map(id => [id, label(id)]), x.cur, 'grid')}
       ${field(T('بابت'), 'note', x.note, 'maxlength="200"')}<div class="chips">${Array.from(seen.values()).slice(0, 8).map(([n, p]) => `<button type="button" class="btn" data-act="fill"${p === undefined ? '' : ` data-personal="${p}"`}>${esc(n)}</button>`).join('')}</div>
       <div id="where">${city(T('شهر (اختیاری)'), 'place', x.place)}${places()}</div>
-      ${dateFields(x.date, T('تاریخ'))}<p class="error" role="alert"></p>
+      ${photoField(item)}${dateFields(x.date, T('تاریخ'))}<p class="error" role="alert"></p>
       <div class="actions"><button class="btn primary">${T('ذخیره')}</button>${item ? btn('delete', T('حذف'), { cls: 'danger', attrs: `data-kind="move" data-n="${item.n}"` }) : ''}</div></form>`);
     showWhere();
     if (!item) dialog.querySelector('[name=amount]').focus();
@@ -675,7 +781,7 @@
       <div id="where">${where}</div>
       ${kind === 'trade' ? seg('settled', [['', T('می‌ماند به حساب')], ['1', T('همان‌جا تسویه شد')]], x.settled ? '1' : '') : ''}
       ${kind === 'move' ? field(T('بابت'), 'note', x.note, 'maxlength="200"') : `<div class="pair">${field(T('۴ رقم آخر رسید (اختیاری)'), 'ref', digits(x.ref || ''), 'class="n" inputmode="numeric" maxlength="4"')}${field(T('توضیح'), 'note', x.note, 'maxlength="200"')}</div>`}
-      ${dateFields(x.date, T('تاریخ'))}<p class="error" role="alert"></p>
+      ${photoField(item)}${dateFields(x.date, T('تاریخ'))}<p class="error" role="alert"></p>
       <div class="actions"><button class="btn primary">${T('ذخیره')}</button>${item ? btn('delete', T('حذف'), { cls: 'danger', attrs: `data-kind="${kind}" data-n="${item.n}"` }) : ''}</div></form>`);
     if (kind === 'trade') preview();
     showWhere(); showGold();
@@ -701,15 +807,16 @@
     const next = copy(), n = +form.dataset.n || +form.dataset.new;
     next.trades = next.trades.filter(t => t.n !== n).concat(Object.assign(item, { n }));
     const c = L.compute(next), t = c.rows.find(x => x.n === n), left = c.cash[item.cur].qty;
-    box.innerHTML = `<div><span class="muted">${T('جمع')}</span><b>${money(t.total)}</b></div>` +
+    box.innerHTML = `<div><span class="muted">${T('جمع')}</span><b>${money(t.total)}</b></div>` + (staff ? '' :
       (item.side === 'sell' ? `<div><span class="muted">${T('سود')}</span><b>${t.profit === null ? T('نرخ خرید معلوم نیست') : signed(t.profit) + ' ' + T('تومان')}</b></div>` : '') +
-      `<div><span class="muted">${T('صندوق {0} بعد از ثبت', cur(item.cur))}</span><b>${num(left, left < 0 ? 'bad' : '')}</b></div>`;
+      `<div><span class="muted">${T('صندوق {0} بعد از ثبت', cur(item.cur))}</span><b>${num(left, left < 0 ? 'bad' : '')}</b></div>`);
   }
 
   function saveEntry(form) {
     const { error, item } = readForm(form), kind = form.dataset.kind, n = +form.dataset.n, say = s => { form.querySelector('.error').textContent = s; };
     say(error);
     if (error) return;
+    if (picked === 'wait') { say(T('عکس هنوز آماده نشده؛ چند لحظه بعد دوباره بزنید.')); return; }
     const next = copy(), list = next[LISTS[kind]], at = list.findIndex(x => x.n === n);
     if (n && at < 0) { say(T('این مورد دیگر وجود ندارد.')); return; }
     // The same receipt entered twice is the usual cause of a wrong balance: warn once, then allow.
@@ -719,8 +826,10 @@
       say(T('فیشی با همین شماره و مبلغ قبلاً ثبت شده. اگر تکراری نیست، دوباره ذخیره را بزنید.'));
       return;
     }
+    extras(item, list[at]);
     if (n) list[at] = Object.assign(item, { n }); else { next.seq = +form.dataset.new; list.push(Object.assign(item, { n: next.seq })); }
     if (!commit(next)) return;
+    savePicture(item);
     dialog.close(); render(true); toast(T('ذخیره شد'));
   }
 
@@ -766,6 +875,7 @@
 
   function openRates() {
     show(`<form novalidate data-kind="rates">${titleBar(T('نرخ امروز'))}<p class="muted">${T('فقط برای حساب کردن کل سرمایه. خانه خالی یعنی میانگین خرید.')}</p>
+      ${check('auto', T('هر ساعت خودکار از بازار آزاد بگیر'), state.auto)}<div>${btn('market', T('گرفتن نرخ بازار'))}</div>
       ${L.CUR_IDS.map(id => field(id === 'GOLD' ? T('یک گرم طلا (تومان)') : `${cur(id)} (${T('تومان')})`, id, exact(state.rates[id]), N)).join('')}<p class="error" role="alert"></p><div class="actions"><button class="btn primary">${T('ذخیره')}</button></div></form>`);
   }
 
@@ -780,10 +890,31 @@
     return out;
   }
 
+  async function fillRates(form) {
+    const say = s => { form.querySelector('.error').textContent = s; };
+    say(T('چند لحظه صبر کنید…'));
+    try { const { rates } = await S.marketRates(); L.CUR_IDS.forEach(id => { if (rates[id] > 0) form.elements[id].value = exact(rates[id]); }); say(''); } catch (e) { say(why(e)); }
+  }
+  // Without being asked: once an hour at most, and never over rates the user wrote.
+  let asking = false;
+  async function autoRates() {
+    const due = () => state.auto && !staff && !broken && !document.hidden && (!L.CUR_IDS.some(id => state.rates[id]) || Date.now() - (+pref(RATES_AT) || 0) > 3600000);
+    if (asking || !due()) return;
+    asking = true;
+    try {
+      const { rates } = await S.marketRates();
+      if (!due()) return;
+      pref(RATES_AT, String(Date.now()));
+      const next = copy();
+      L.CUR_IDS.forEach(id => { if (rates[id] > 0) next.rates[id] = rates[id]; });
+      if (JSON.stringify(next.rates) !== JSON.stringify(state.rates) && commit(next)) refresh();
+    } catch (e) { /* offline or no answer: the last rates stay */ } finally { asking = false; }
+  }
+
   function saveRates(form) {
     const rates = readNumbers(form, L.CUR_IDS);
     if (!rates) { form.querySelector('.error').textContent = T('همه خانه‌ها باید عدد باشند.'); return; }
-    if (commit(Object.assign(copy(), { rates }))) { dialog.close(); render(true); toast(T('ذخیره شد')); }
+    if (commit(Object.assign(copy(), { rates, auto: form.elements.auto.checked }))) { dialog.close(); render(true); toast(T('ذخیره شد')); }
   }
 
   function saveOpening(form) {
@@ -943,12 +1074,12 @@
     return lines.join('\n');
   }
 
-  async function share(key) {
-    const text = statement(key);
+  const share = key => send(statement(key), T('متن صورت‌حساب کپی شد'));
+  async function send(text, done) {
     if (navigator.share) {
       try { await navigator.share({ text }); return; } catch (e) { if (e.name === 'AbortError') return; }
     }
-    try { await navigator.clipboard.writeText(text); toast(T('متن صورت‌حساب کپی شد')); } catch (e) { toast(T('کپی نشد. از دکمه چاپ استفاده کنید.')); }
+    try { await navigator.clipboard.writeText(text); toast(done); } catch (e) { toast(T('کپی نشد. از دکمه چاپ استفاده کنید.')); }
   }
 
   function csv(list) {
@@ -967,7 +1098,7 @@
     try { next = L.readBackup(JSON.parse(await file.text())); } catch (e) { toast(T(e instanceof SyntaxError ? 'این فایل، پشتیبان این برنامه نیست.' : e.message)); return; }
     confirmBox(T('برگرداندن پشتیبان'), T('{0} معامله و {1} فیش جای داده‌های فعلی ({2} معامله و {3} فیش) را می‌گیرد.', fmt(next.trades.length), fmt(next.receipts.length), fmt(state.trades.length), fmt(state.receipts.length)), T('جایگزین کن'), () => {
       broken = false;
-      if (commit(next)) { render(); toast(T('پشتیبان برگشت')); }
+      if (commit(next, true)) { render(); toast(T('پشتیبان برگشت')); }
     });
   }
 
@@ -1014,6 +1145,24 @@
         undo(batch);
       });
     },
+    'photo-pick': () => dialog.querySelector('.photo-file').click(),
+    'photo-off': () => { picked = 'none'; paintPhoto(); },
+    'photo-big': b => b.classList.toggle('big'),
+    market: b => fillRates(b.closest('form')),
+    'share-code': () => send(shared, T('کپی شد')),
+    forgot: () => show(`<form novalidate data-kind="recover">${titleBar(T('رمز را فراموش کرده‌ام'))}<p class="muted">${T('کد بازیابی‌ای را که قبلاً ساخته‌اید بنویسید و رمز تازه بگذارید.')}</p>${field(T('ایمیل'), 'email', '', 'type="email" dir="ltr" maxlength="200"')}${field(T('کد بازیابی'), 'code', '', 'dir="ltr" maxlength="60" autocapitalize="characters" spellcheck="false"')}${field(T('رمز تازه (حداقل ۸ حرف)'), 'password', '', 'type="password" dir="ltr" maxlength="70"').replace('autocomplete="off"', 'autocomplete="new-password"')}<p class="error" role="alert"></p><div class="actions"><button class="btn primary">${T('عوض کردن رمز و ورود')}</button></div></form>`),
+    recovery: () => confirmBox(T('کد بازیابی'), T('یک کد تازه ساخته می‌شود و فقط همین یک بار نشان داده می‌شود. اگر قبلاً کدی ساخته‌اید، دیگر کار نمی‌کند.'), T('بساز'), async () => {
+      try { const code = await S.newRecovery(); showCode(T('کد بازیابی'), code, `<p>${T('این کد را روی کاغذ بنویسید یا جای امنی نگه دارید و به کسی ندهید. با آن و ایمیل‌تان می‌شود رمز را عوض کرد. هر کد یک بار کار می‌کند.')}</p>`, code); } catch (e) { toast(why(e)); }
+    }),
+    invite: async () => {
+      try {
+        const code = (await S.invite()).match(/.{1,4}/g).join('-');
+        showCode(T('افزودن همکار'), code, `<p>${T('این کد را برای همکارتان بفرستید. یک بار و تا ۲۴ ساعت کار می‌کند.')}</p><p class="muted">${T('همکار برنامه را باز می‌کند، در تنظیمات «ساخت حساب تازه» را می‌زند، بعد «کد همکاری دارم» را می‌زند و این کد را می‌نویسد.')}</p>`,
+          [T('برای وصل شدن به دفتر صرافی:'), T('۱. این لینک را باز کنید: {0}', appLink()), T('۲. در تنظیمات، «ساخت حساب تازه» را بزنید.'), T('۳. «کد همکاری دارم» را بزنید و این کد را بنویسید: {0}', code)].join('\n'));
+      } catch (e) { toast(why(e)); }
+    },
+    dismiss: b => { const { member, name } = b.dataset; confirmBox(T('قطع دسترسی «{0}»', esc(name)), T('دیگر چیزی ثبت نمی‌کند و چیزی نمی‌بیند. آنچه تا حالا ثبت کرده در دفتر شما می‌ماند.'), T('قطع دسترسی'), async () => { try { await S.dismiss(member); toast(T('دسترسی قطع شد')); } catch (e) { toast(why(e)); } if ($('#staff')) fillStaff(); }); },
+    join: () => show(`<form novalidate data-kind="join">${titleBar(T('کد همکاری دارم'))}<p class="muted">${T('معامله‌ها و فیش‌هایی که ثبت می‌کنید به دفتر صاحب کد می‌رود.')}</p>${field(T('نام شما'), 'name', '', 'maxlength="60"')}${field(T('کد'), 'code', '', 'dir="ltr" maxlength="30" autocapitalize="characters" spellcheck="false"')}<p class="error" role="alert"></p><div class="actions"><button class="btn primary">${T('وصل شدن')}</button></div></form>`),
     people: openPeople,
     old: b => openOld({ customer: b.dataset.name, cur: b.dataset.cur }),
     'old-delete': b => {
@@ -1069,7 +1218,7 @@
 
   document.addEventListener('submit', e => {
     e.preventDefault();
-    const f = e.target, save = { person: savePerson, people: savePeople, rates: saveRates, old: saveOld, swap: saveSwap, lock: saveLock, unlock, 'unlock-password': unlockPassword, password: changePassword, login: x => login(x, !!e.submitter && e.submitter.value === 'new') }[f.dataset.kind];
+    const f = e.target, save = { person: savePerson, people: savePeople, rates: saveRates, old: saveOld, swap: saveSwap, lock: saveLock, unlock, 'unlock-password': unlockPassword, password: changePassword, join, recover, login: x => login(x, !!e.submitter && e.submitter.value === 'new') }[f.dataset.kind];
     if (f.id === 'count') saveCount(f); else if (f.id === 'opening') saveOpening(f); else if (save) save(f); else if (f.dataset.kind) saveEntry(f);
   });
 
@@ -1107,6 +1256,7 @@
     const range = x.closest('form[data-range]');
     if (range) { const day = readDate(new FormData(range)); if (day) { ranges[range.dataset.range] = day; render(true); } return; }
     if (x.closest('#count')) { if (x.name === 'city') { countCity = x.value; render(true); } else previewCount(x.form); return; }
+    if (x.closest('form[data-kind=rates]')) { if (x.name === 'auto') { if (x.checked) fillRates(x.form); } else x.form.elements.auto.checked = false; return; }
     if (x.name === 'cur') showGold();
     if (x.closest('.gold')) { fromGold(x.form); return; }
     if (x.dataset.filter) {
@@ -1115,18 +1265,18 @@
     } else if (x.name === 'theme') { pref(THEME, x.value); setTheme(); }
     else if (x.name === 'lang') { pref(LANG, x.value); setLang(x.value); render(true); }
     else if (x.name === 'hasDue') $('#due').hidden = !x.checked;
-    else if (x.name === 'kind') { const name = dialog.querySelector('[name=customer]'); openForm(x.value, null, name && name.value ? { customer: name.value } : {}); }
-    else if (x.name === 'mode') { openSwap(null, { side: x.value, customer: dialog.querySelector('[name=customer]').value }); }
+    else if (x.name === 'kind') { const name = dialog.querySelector('[name=customer]'), p = picked; openForm(x.value, null, name && name.value ? { customer: name.value } : {}); picked = p; paintPhoto(); }
+    else if (x.name === 'mode') { const p = picked; openSwap(null, { side: x.value, customer: dialog.querySelector('[name=customer]').value }); picked = p; paintPhoto(); }
     else if (x.closest('form[data-kind=trade]')) preview();
     else if (x.closest('form[data-kind=receipt], form[data-kind=move]')) showWhere();
     else if (x.closest('form[data-kind=swap]')) previewSwap();
   });
-  document.addEventListener('change', e => { if (e.target.id === 'file' && e.target.files[0]) { restore(e.target.files[0]); e.target.value = ''; } });
+  document.addEventListener('change', e => { if (e.target.id === 'file' && e.target.files[0]) { restore(e.target.files[0]); e.target.value = ''; } else if (e.target.matches('.photo-file') && e.target.files[0]) { pickPhoto(e.target.files[0]); e.target.value = ''; } });
 
   window.addEventListener('hashchange', () => { resetFilters(); ranges = {}; if (dialog.open) dialog.close(); render(); view.focus({ preventScroll: true }); });
   // Another tab saved: take its data, so that this one never writes over it.
   window.addEventListener('storage', e => { if (e.key === S.DATA || e.key === null) { load(); refresh(); } });
-  dialog.addEventListener('close', () => { dialog.innerHTML = ''; if (stale) refresh(); });
+  dialog.addEventListener('close', () => { dialog.innerHTML = ''; URL.revokeObjectURL(pictureUrl); if (stale) refresh(); });
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', setTheme);
   window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvent = e; if (location.hash === '#/settings') render(true); });
 
@@ -1141,8 +1291,11 @@
   }
 
   setLang(pref(LANG)); load(); setTheme(); render(); showLock();
+  autoRates(); setInterval(autoRates, 60000);
+  document.addEventListener('visibilitychange', autoRates);
   S.start(changed => {
     if (changed) load();
+    if (S.status().phase === 'removed') { if (dialog.open) dialog.close(); render(); toast(T('دسترسی شما به این دفتر قطع شده است.')); return; }
     const line = $('#sync');
     if (changed || (S.status().phase === 'signin' && !view.querySelector('form[data-kind=login]'))) refresh();
     else if (line) line.textContent = syncText();

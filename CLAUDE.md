@@ -12,7 +12,7 @@ Currency-exchange ledger with a small CRM. Persian (RTL) first, Turkish second. 
 | `i18n.js` | Turkish texts, keyed by the Persian text in `T('...')`. A missing one fails the tests |
 | `app.css` | design tokens at the top (light and dark), then components |
 | `sw.js` | offline cache |
-| `tests/` | `powershell -ExecutionPolicy Bypass -File tests/run.ps1` prints failures only |
+| `tests/` | `powershell -ExecutionPolicy Bypass -File tests/run.ps1` and, at the same time, the second half with `-Page more -Port 8768`. Failures only |
 
 Work economically: grep for the function and read that part, not whole files.
 
@@ -34,6 +34,11 @@ Rules
 - Deleting always goes through `discard` (trash, one row per item, a shared `batch`) and comes back with `restore`; `tidy` drops rows after 30 days.
 - `counts` holds counted boxes (`real` against `book`, the in-hand quantity then). It changes no box; the optional correction is an ordinary move.
 - `history` gives each entry's change in each person's balance; the statement and the age of debts are built on it.
+- Rates sit in their own row, `rates/main` (not under `settings/`: versions before 16 would read that as an empty opening balance). `auto` fills them hourly from the `rates` function and never replaces the user's own.
+- `photo` on an entry is the id of a JPEG kept outside the ledger: IndexedDB here, the private bucket `photos/<owner>/<id>.jpg` there. `commit()` drops a picture once nothing, the trash included, points to it. Backup files hold no pictures.
+- Staff: `members` ties an account to an owner. The database gives staff only the rows they wrote (`author`) and takes only trades, receipts and trash from them. `staff` in app.js only hides pages; it is not what protects the data. `by` is their name on the entry.
+- The recovery code replaces email recovery (there is no mail server). The server keeps only its hash; it works once.
+- Server functions: `supabase functions deploy <name> --no-verify-jwt --use-api`.
 - The PIN lock is this device's only and does not encrypt anything.
 - Another list of entries: `LISTS` in sync.js, `emptyState`/`readBackup`, and the id check in the database.
 - Escape all user text with `esc()`. The CSP forbids inline styles and scripts.
@@ -41,6 +46,6 @@ Rules
 - One row per entry, id `trades/n<n>` or `people/<Sync.idOf(name)>`, `data` null once deleted. The server numbers rows with `rev`; the last one to arrive wins.
 - New entries take `newN()` (time in ms), never `seq + 1`, or two devices would pick the same id.
 - Another server: change `SERVER` in sync.js and `connect-src` in index.html, then run `supabase/migrations` there.
-- After a change to sync.js or the database also run `tests/run.ps1 -Live` (real server, invented data) and remove the `sarrafi-test-` accounts it makes.
+- After a change to sync.js or the database also run `tests/run.ps1 -Live` (real server, invented data) and remove the `sarrafi-test-` accounts it makes, after their pictures (`supabase storage rm`).
 - Only the publishable key may be in this repo. The database password is outside it.
 - Public repo: no real customer names, balances or tokens, in code, tests or screenshots.

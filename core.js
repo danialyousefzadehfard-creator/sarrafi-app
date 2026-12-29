@@ -23,7 +23,7 @@
   function emptyState() {
     const opening = { IRT: 0 }, rates = {};
     CUR_IDS.forEach(id => { opening[id] = { qty: 0, rate: 0 }; rates[id] = 0; });
-    return { v: 2, seq: 0, opening, rates, trades: [], receipts: [], moves: [], people: [], counts: [], trash: [] };
+    return { v: 2, seq: 0, opening, rates, trades: [], receipts: [], moves: [], people: [], counts: [], trash: [], auto: true };
   }
 
   /* ---------- text and numbers ---------- */
@@ -419,6 +419,10 @@
       if (o[id]) s.opening[id] = { qty: num(o[id].qty), rate: num(o[id].rate) };
       if (r[id] !== undefined) s.rates[id] = num(r[id]);
     });
+    // Rates come from the market by themselves, unless the user has written their own.
+    s.auto = data.auto === undefined ? !CUR_IDS.some(id => s.rates[id]) : data.auto !== false;
+    // photo: the id of a picture kept outside the ledger. by: the member of staff who wrote the entry.
+    const extra = x => ({ photo: /^[a-z0-9]{1,30}$/.test(x.photo || '') ? x.photo : '', by: text(x.by, 60) });
     const used = new Set();
     const read = (from, to, more) => from.forEach(x => {
       if (!x || typeof x !== 'object') bad();
@@ -427,7 +431,7 @@
       if (used.has(n)) bad();
       used.add(n);
       s.seq = Math.max(s.seq, n);
-      to.push(Object.assign({ n, date: date(x.date), note: text(x.note, 200), amount: pos(x.amount) }, more(x)));
+      to.push(Object.assign({ n, date: date(x.date), note: text(x.note, 200), amount: pos(x.amount) }, more(x), extra(x)));
     });
     const party = x => ({ customer: cleanName(text(x.customer, 80)), ref: toLatinDigits(text(x.ref, 4)).replace(/\D/g, '') });
     const swapped = x => Object.assign(party(x), { side: 'swap', cur: pick(x.cur, CUR_IDS), rate: num(x.rate), settled: x.settled === true, cur2: pick(x.cur2, CUR_IDS), amount2: pos(x.amount2), place: text(x.place, 40), place2: text(x.place2, 40) });
