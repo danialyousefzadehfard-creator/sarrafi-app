@@ -19,7 +19,8 @@ Work economically: grep for the function and read that part, not whole files.
 Rules
 - Release: raise `VERSION` in `sw.js`, or installed apps never update. New files go in its `FILES`.
 - A money rule changes only in `core.js`, with a test. Profit = amount x (sale rate - cost), on sales only.
-- Purchases are never averaged together (the user asked for this): each is a lot in `compute().lots`. A sale takes the purchase picked in `lot` (its `n`, `OPENING` for the opening balance, 0 for automatic), then the newest ones; `from` on its row says which. Expenses and withdrawals take the oldest. `avg` only values what is left. The form `pair` saves a purchase and its sale as two such trades.
+- Purchases are never averaged together (the user asked for this): each is a lot in `compute().lots`. A sale takes the purchase picked in `lot` (its `n`, `OPENING` for the opening balance, 0 for automatic), then the newest ones; `from` on its row says which. Expenses and withdrawals take the oldest. `avg` only values what is left. The form `pair` saves a purchase and its sales (one to ten) as such trades; `out` on a purchase's row lists the sales made from it.
+- A trade may be written as a sum of toman: `toman` holds the sum exactly and wins over amount x rate (`tomanOf`), `amount` is rounded to 2 decimals (gold and coins 3). A lot then costs `total / amount`, and `say` is the rate as written. Toman is shown whole (`whole`), kept exact.
 - Customer balance = sold - bought - received + paid; positive means the customer owes the user.
 - Saved data has `v: 2`; `readBackup` also reads version 1. If the shape changes, raise `v` and keep reading the old ones.
 - New currency: one line in `CURRENCIES` (core.js) and its name in i18n.js. Its cash box and forms follow. Also raise `V` in sync.js. Gold is one of them, counted in grams (`unit`, `label`).

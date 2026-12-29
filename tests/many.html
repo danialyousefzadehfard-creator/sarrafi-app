@@ -19,6 +19,7 @@ function make(){
   else if(w<64){const c2=one(IDS); s.trades.push({...b,...party,side:'swap',cur,amount,cur2:c2,amount2:c2===cur?amount-R(3)*0.5||1:Math.max(1,Math.round(amount*RATE[cur]/RATE[c2])),rate:R(2)?rate:0,settled:!R(4),place2:''});}
   else if(w<70){const c2=one(IDS), base=Math.max(3,Math.round(amount*RATE[cur]/RATE[c2])); s.trades.push({...b,...party,side:'deal',dir:one(['in','out']),cur,amount,cur2:c2,amount2:base,amount3:base+R(5)-1,rate:0,partner:R(6)?messy(one(NAMES)):who,settled:!R(4),settled2:!R(4),place2:''});}
   else if(w<95)s.receipts.push({...b,...party,customer:who||NAMES[0],dir:one(['in','out']),cur:R(2)?'IRT':cur,amount:R(2)?1e6*(1+R(400)):amount}); else s.moves.push({...b,dir:one(['in','out','expense']),cur:R(2)?'IRT':cur,amount:R(20)+1,personal:!R(3)}); }
+ s.trades.forEach(t=>{ if((t.side==='buy'||t.side==='sell')&&t.n%5===0){ const k=t.cur==='GOLD'||t.cur==='COIN'?1000:100, sum=1e6*Math.max(1,Math.round(t.amount*t.rate/1e6)), q=Math.round(sum/t.rate*k)/k; if(q>0){t.toman=sum; t.amount=q;} } }); // written as a sum of toman
  s.moves.forEach(m=>{if(m.dir!=='expense')m.personal=false;}); s.seq=n; return L.readBackup(JSON.parse(JSON.stringify(s)));
 }
 /* The second bookkeeper. Amounts are whole millionths (BigInt), so nothing is ever rounded away. */
@@ -37,7 +38,7 @@ function book(s){
   [...new Set([a,b].filter(Boolean))].forEach(p=>who(p).trades++); const gain=(c,g)=>{let p; if(g<0n)p=-get(c,-g,'old').cost; else {p=Number(g)/1e6*avg(c); if(g)put(c,g,0,x.n);} box[c]+=g; return p;}; let p=0;
   if(x.side==='deal'){ const s1=x.dir==='in'?-1n:1n, q2=big(x.amount2), q3=big(x.amount3); p=gain(x.cur2,(q3-q2)*(x.dir==='in'?1n:-1n)); if(a&&!x.settled){owes(a,x.cur,-s1*q);owes(a,x.cur2,s1*q2);} if(b&&!x.settled2){owes(b,x.cur,s1*q);owes(b,x.cur2,-s1*q3);} }
   else if(x.side==='swap'){ const q2=big(x.amount2); if(x.cur===x.cur2)p=gain(x.cur,q2-q); else {const g=get(x.cur,q,'new'), worth=x.rate?x.amount*x.rate:g.cost; p=worth-g.cost; box[x.cur]-=q; put(x.cur2,q2,worth/x.amount2,x.n); box[x.cur2]+=q2;} if(!x.settled){owes(a,x.cur,-q);owes(a,x.cur2,q2);} }
-  else { const t=big(x.amount*x.rate), buy=x.side==='buy'; if(buy){put(x.cur,q,x.rate,x.n); box[x.cur]+=q; box.IRT-=t;} else {const g=get(x.cur,q,'new',x.lot); p=x.amount*x.rate-g.cost; g.used.forEach(([n,z,r])=>{const v=seller.get(n); if(v)who(v).supplied+=z*(x.rate-r);}); box[x.cur]-=q; box.IRT+=t;} if(!x.settled){owes(a,x.cur,buy?q:-q);owes(a,'IRT',buy?-t:t);} }
+  else { const sum=x.toman||x.amount*x.rate, unit=x.toman?sum/x.amount:x.rate, t=big(sum), buy=x.side==='buy'; if(buy){put(x.cur,q,unit,x.n); box[x.cur]+=q; box.IRT-=t;} else {const g=get(x.cur,q,'new',x.lot); p=sum-g.cost; g.used.forEach(([n,z,r])=>{const v=seller.get(n); if(v)who(v).supplied+=z*(unit-r);}); box[x.cur]-=q; box.IRT+=t;} if(!x.settled){owes(a,x.cur,buy?q:-q);owes(a,'IRT',buy?-t:t);} }
   profit+=p; if(a)who(a).profit+=p; });
  return {acc,box,lots,profit,expense}; }
 // Signs: an open trade is a promise. What a customer still has to hand over is plus, what is still to be handed to them is minus.
@@ -53,6 +54,7 @@ const near=(a,b,t=1)=>Math.abs(a-b)<=t;
  for(const k of Object.keys(wrong))eq(`${people.length} customers: ${k}`,wrong[k].slice(0,3),[]);
  const none=c.rows.filter(t=>!L.nameKey(t.customer)).reduce((a,t)=>a+(t.profit||0),0); eq('profits of all files make the total',near(people.reduce((a,x)=>a+x.profit,0)+none,c.profit,50),true);
  { const hand=L.inHand(c,people), city=L.byCity(s); eq('in hand is the box less what is owed',ALL.filter(id=>!near(hand[id],c.cash[id].qty-people.reduce((a,x)=>a+x.cur[id].balance,0),0.01)||!near(city.reduce((a,z)=>a+(z.cur[id]||0),0),hand[id],0.01)),[]); }
+eq('some are written in toman',s.trades.filter(t=>t.toman).length>300,true); { const off=c.rows.filter(t=>t.side==='buy'&&t.out.some(o=>!(o.qty>0))||t.side==='buy'&&t.out.reduce((a,o)=>a+o.qty,0)>t.amount+0.001).length; eq('no purchase is sold twice',off,0); }
  out.push(`time: compute ${Math.round(ms)} ms, slowest file ${Math.round(slow)} ms`); eq('fast enough',[ms<400,slow<150],[true,true]);
  // removing and bringing back, renaming, merging
  { const z=JSON.parse(JSON.stringify(s)), before=JSON.stringify(L.compute(z).cash), w=people[5]; const batch=L.discard(z,L.removePerson(z,w.name),w.name,9e9,today); L.restore(z,batch); eq('a file removed and brought back changes nothing',[JSON.stringify(L.compute(L.readBackup(z)).cash)===before,JSON.stringify(L.customers(z,L.compute(z).rows).find(x=>x.key===w.key).cur)===JSON.stringify(w.cur)],[true,true]);

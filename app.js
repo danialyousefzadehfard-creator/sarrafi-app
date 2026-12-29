@@ -1,7 +1,7 @@
 (function () {
   'use strict';
   const L = window.Ledger, S = window.Sync;
-  const P = 'sarrafi-ledger:', THEME = P + 'theme', BACKUP = P + 'last-backup', LANG = P + 'lang', LOCK = P + 'lock', RATES_AT = P + 'rates-at';
+  const P = 'sarrafi-ledger:', THEME = P + 'theme', BACKUP = P + 'last-backup', LANG = P + 'lang', LOCK = P + 'lock', UNIT = P + 'unit', RATES_AT = P + 'rates-at';
   const $ = s => document.querySelector(s);
   const view = $('#view'), dialog = $('#dialog'), toastBox = $('#toast');
   const CUR = Object.fromEntries([{ id: 'IRT', name: 'تومان', sign: 'ت' }].concat(L.CURRENCIES).map(c => [c.id, c]));
@@ -73,7 +73,9 @@
   const num = (x, cls) => `<span class="num ${cls || ''}">${fmt(x)}</span>`;
   const tone = x => (x > 0 ? 'good' : x < 0 ? 'bad' : '');
   const signed = x => num(x, tone(x));
-  const money = (x, id) => `${num(x)} ${unit(id || 'IRT')}`;
+  // Toman is shown whole; what is kept stays exact.
+  const whole = x => (Math.abs(x) < 1 ? x : Math.round(x));
+  const money = (x, id) => `${num(!id || id === 'IRT' ? whole(x) : x)} ${unit(id || 'IRT')}`;
   const date = iso => { const p = cal().parts(iso); return `${plain.format(p.d)} ${cal().months[p.m - 1]} ${plain.format(p.y)}`; };
   const dayName = iso => { const t = L.today(); return iso === t ? T('امروز') : iso === L.addDays(t, -1) ? T('دیروز') : iso === L.addDays(t, 1) ? T('فردا') : date(iso); };
   // Persian also writes the Gregorian date beside its own; Turkish is Gregorian already.
@@ -121,7 +123,7 @@
 
   const way = (a, b) => `${a} ${lang === 'tr' ? '→' : '←'} ${b}`;
   // Profit is never printed: a customer's page is also their statement.
-  const earned = t => staff ? '' : t.gain ? `<span class="no-print ${tone(t.gain)}">${T('سود')} ${money(t.gain, t.cur2)}</span>` : t.profit === null ? `<span class="bad no-print">${T('نرخ اولیه؟')}</span>` : t.profit ? `<span class="no-print ${tone(t.profit)}">${T('سود')} ${num(t.profit)}</span>` : '';
+  const earned = t => staff ? '' : t.gain ? `<span class="no-print ${tone(t.gain)}">${T('سود')} ${money(t.gain, t.cur2)}</span>` : t.profit === null ? `<span class="bad no-print">${T('نرخ اولیه؟')}</span>` : t.profit ? `<span class="no-print ${tone(t.profit)}">${T('سود')} ${num(whole(t.profit))}</span>` : '';
   const route = t => (t.place || t.place2 ? way(esc(t.place || '…'), esc(t.place2 || '…')) + ' · ' : '');
   const swapRow = t => row('trade', t, 'swap', T('تبدیل'), T('{0} دادم', money(t.amount, t.cur)), route(t) + esc(t.customer || T('بدون نام')), money(t.amount2, t.cur2), earned(t) || `<span>${T('گرفتم')}</span>`);
   // On the partner's page a deal shows the partner's amount and direction.
@@ -130,12 +132,18 @@
     return row('trade', t, 'swap', T('تبدیل'), T((t.dir === 'in') !== other ? '{0} گرفتم' : '{0} دادم', money(t.amount, t.cur)), route(t) + esc(me || T('بدون نام')) + (them ? `<span class="no-print"> · ${esc(them)}</span>` : ''), money(other ? t.amount3 : t.amount2, t.cur2), earned(t));
   }
   // Under a sale: which purchase it came out of.
-  const bought = t => (staff || t.side !== 'sell' || t.profit === null || !t.from ? '' : `</span><span class="no-print">${t.from.map(l => `${T('از خرید {0}', lotName(l.n))} ${num(l.rate)}`).slice(0, 2).join('، ')}${t.from.length > 2 ? ' …' : ''}`);
+  const bought = t => (staff || t.side !== 'sell' || t.profit === null || !t.from ? '' : `</span><span class="no-print">${t.from.map(l => `${T('از خرید {0}', lotName(l.n))} ${num(l.say || l.rate)}`).slice(0, 2).join('، ')}${t.from.length > 2 ? ' …' : ''}`);
+  // Under a purchase: how much of it is sold, and what that made.
+  function soldOf(t) {
+    if (staff || t.side !== 'buy' || !t.out || !t.out.length) return '';
+    const qty = t.out.reduce((a, o) => a + o.qty, 0), left = Math.round((t.amount - qty) * 1000) / 1000, p = Math.round(t.out.reduce((a, o) => a + o.profit, 0));
+    return `</span><span class="no-print after">${left > 0 ? T('{0} فروخته شد، {1} مانده', num(qty), num(left)) : T('همه فروخته شد')} · ${T('سود')} ${signed(p)}`;
+  }
   function tradeRow(t, key) {
     if (t.side === 'swap') return swapRow(t);
     if (t.side === 'deal') return dealRow(t, key);
-    const p = t.side === 'buy' ? `<span>${T('تومان')}</span>` : staff ? '' : t.profit === null ? `<span class="bad no-print">${T('نرخ اولیه؟')}</span>` : `<span class="no-print ${tone(t.profit)}">${T('سود')} ${num(t.profit)}</span>`;
-    return row('trade', t, t.side, t.side === 'buy' ? T('خرید') : T('فروش'), money(t.amount, t.cur), `${T('نرخ')} ${num(t.rate)} · ${esc(t.customer || T('بدون نام'))}${t.place ? ' · ' + esc(t.place) : ''}${bought(t)}`, num(t.total), p);
+    const p = t.side === 'buy' ? `<span>${T('تومان')}</span>` : staff ? '' : t.profit === null ? `<span class="bad no-print">${T('نرخ اولیه؟')}</span>` : `<span class="no-print ${tone(t.profit)}">${T('سود')} ${num(whole(t.profit))}</span>`;
+    return row('trade', t, t.side, t.side === 'buy' ? T('خرید') : T('فروش'), money(t.amount, t.cur), `${T('نرخ')} ${num(t.rate)} · ${esc(t.customer || T('بدون نام'))}${t.place ? ' · ' + esc(t.place) : ''}${bought(t)}${soldOf(t)}`, num(whole(t.total)), p);
   }
   function receiptRow(r) {
     const sub = [r.ref ? T('رسید {0}', digits(esc(r.ref))) : T('بدون شماره رسید')].concat(r.place ? esc(r.place) : [], r.note ? esc(r.note) : []).join(' · ');
@@ -236,7 +244,7 @@
     const now = cal().parts(L.today()), months = Array.from({ length: 12 }, (_, i) => { let m = now.m - 11 + i, y = now.y; if (m < 1) { m += 12; y--; } return { y, m, v: 0 }; });
     c.rows.forEach(t => { if (!t.profit || L.nameKey(t.customer) !== x.key) return; const p = cal().parts(t.date), at = months.find(q => q.y === p.y && q.m === p.m); if (at) at.v += t.profit; });
     const name = q => `${cal().months[q.m - 1]} ${plain.format(q.y)}`;
-    return barCard(T('سود ماه به ماه'), months.map(q => ({ v: q.v, text: `${name(q)}: ${fmt(q.v)}` })), name(months[0]), T('این ماه'));
+    return barCard(T('سود ماه به ماه'), months.map(q => ({ v: q.v, text: `${name(q)}: ${fmt(whole(q.v))}` })), name(months[0]), T('این ماه'));
   }
 
   const PERIODS = () => [['', T('همه زمان‌ها')], ['month', T('این ماه')], ['last', T('ماه قبل')], ['90', T('۹۰ روز اخیر')], ['365', T('یک سال اخیر')]];
@@ -292,7 +300,7 @@
         const ids = L.ALL_IDS.filter(id => p.trade[id]), rank = d.people.slice().sort((a, b) => b.profit - a.profit).findIndex(y => y.key === x.key) + 1, rate = (a, b) => (b ? num(a / b) : '—');
         return `<div class="stack no-print"><section class="tiles">${tile(T('سود من از فروش به او'), `<span class="${tone(p.profit)}">${num(Math.round(p.profit))}</span>`, T('تومان'))}${tile(T('سود از خرید از او'), `<span class="${tone(p.supplied)}">${num(Math.round(p.supplied))}</span>`, T('وقتی به دیگران فروختم'))}${tile(T('رتبه در سود'), p.profit ? T('{0} از {1}', fmt(rank), fmt(d.people.length)) : '—', T('بین همه مشتری‌ها'))}${tile(T('سود از هر ۱۰۰ تومان گردش'), p.turnover ? num(p.profit / p.turnover * 100) : '—', T('تومان'))}</section>
           ${yearChart(x, d.c)}
-          <section class="card"><header><h2>${T('ارز به ارز')}</h2></header>${ids.length ? `<div class="scroll"><table><thead><tr><th>${T('ارز')}</th><th>${T('ازش خریدم')}</th><th>${T('میانگین نرخ')}</th><th>${T('بهش فروختم')}</th><th>${T('میانگین نرخ')}</th><th>${T('سود')}</th></tr></thead><tbody>${ids.map(id => { const t = p.trade[id]; return `<tr><td>${label(id)}</td><td>${num(t.bought)}</td><td>${rate(t.paid, t.bought)}</td><td>${num(t.sold)}</td><td>${rate(t.got, t.sold)}</td><td>${signed(t.profit)}</td></tr>`; }).join('')}</tbody></table></div>` : `<p class="muted">${T('هنوز معامله‌ای نیست.')}</p>`}<p class="small muted">${T('سود هر فروش از خرید خودش حساب شده. «سود از خرید از او» همان سود فروش به دیگران است و دوباره به سود کل اضافه نمی‌شود.')}</p></section></div>`;
+          <section class="card"><header><h2>${T('ارز به ارز')}</h2></header>${ids.length ? `<div class="scroll"><table><thead><tr><th>${T('ارز')}</th><th>${T('ازش خریدم')}</th><th>${T('میانگین نرخ')}</th><th>${T('بهش فروختم')}</th><th>${T('میانگین نرخ')}</th><th>${T('سود')}</th></tr></thead><tbody>${ids.map(id => { const t = p.trade[id]; return `<tr><td>${label(id)}</td><td>${num(t.bought)}</td><td>${rate(t.paid, t.bought)}</td><td>${num(t.sold)}</td><td>${rate(t.got, t.sold)}</td><td>${signed(whole(t.profit))}</td></tr>`; }).join('')}</tbody></table></div>` : `<p class="muted">${T('هنوز معامله‌ای نیست.')}</p>`}<p class="small muted">${T('سود هر فروش از خرید خودش حساب شده. «سود از خرید از او» همان سود فروش به دیگران است و دوباره به سود کل اضافه نمی‌شود.')}</p></section></div>`;
       }
     },
     file: {
@@ -318,9 +326,9 @@
       }
       const net = from => L.daily(c, from, now).reduce((a, x) => a + x.net, 0);
       const sum = f => people.reduce((a, x) => a + Math.max(f * x.cur.IRT.balance, 0), 0);
-      html += `<div class="stack"><section class="hero"><div><div class="label">${T('سود خالص امروز')} · ${both(now)}</div><div class="big">${num(net(now))} <small>${T('تومان')}</small></div></div>
-        <dl><div><dt>${T('سود خالص این ماه')}</dt><dd>${num(net(cal().from(p.y, p.m, 1)))}</dd></div><div><dt>${T('کل سرمایه')}</dt><dd>${num(L.capital(state, c))}</dd></div>
-        <div><dt>${T('طلب من از مشتری‌ها')}</dt><dd>${num(sum(1))}</dd></div><div><dt>${T('بدهی من به مشتری‌ها')}</dt><dd>${num(sum(-1))}</dd></div>${gainLine(c, cal().from(p.y, p.m, 1), now)}</dl></section>`;
+      html += `<div class="stack"><section class="hero"><div><div class="label">${T('سود خالص امروز')} · ${both(now)}</div><div class="big">${num(whole(net(now)))} <small>${T('تومان')}</small></div></div>
+        <dl><div><dt>${T('سود خالص این ماه')}</dt><dd>${num(whole(net(cal().from(p.y, p.m, 1))))}</dd></div><div><dt>${T('کل سرمایه')}</dt><dd>${num(whole(L.capital(state, c)))}</dd></div>
+        <div><dt>${T('طلب من از مشتری‌ها')}</dt><dd>${num(whole(sum(1)))}</dd></div><div><dt>${T('بدهی من به مشتری‌ها')}</dt><dd>${num(whole(sum(-1)))}</dd></div>${gainLine(c, cal().from(p.y, p.m, 1), now)}</dl></section>`;
       if (c.missing) html += `<p class="notice">${T('{0} مورد بدون نرخ خرید است و سودش حساب نشده. نرخ خرید اولیه را در تنظیمات بنویسید.', fmt(c.missing))}</p>`;
       const priceless = L.CUR_IDS.filter(id => c.cash[id].old && !c.cash[id].avg && !state.rates[id]);
       if (priceless.length) html += `<div class="notice line"><span>${T('نرخ امروز {0} را بنویسید تا طلب و بدهی قبلی آن در کل سرمایه حساب شود.', priceless.map(cur).join(lang === 'tr' ? ', ' : '، '))}</span>${btn('rates', T('نرخ امروز'))}</div>`;
@@ -353,8 +361,8 @@
     boxes() {
       const d = data();
       return head(T('صندوق‌ها'), btn('rates', T('نرخ امروز')) + `<a class="btn" href="#/count">${T('شمارش صندوق')}</a>` + btn('new', T('واریز، برداشت، هزینه'), { cls: 'primary', icon: 'plus', attrs: 'data-kind="move"' })) +
-        `<div class="stack"><section class="hero"><div><div class="label">${T('کل سرمایه')}</div><div class="big">${num(L.capital(state, d.c))} <small>${T('تومان')}</small></div></div>
-        <dl><div><dt>${T('سود معاملات')}</dt><dd>${num(d.c.profit)}</dd></div><div><dt>${T('خرج کار')}</dt><dd>${num(d.c.expense)}</dd></div><div><dt>${T('سود خالص کل')}</dt><dd>${num(d.c.net)}</dd></div></dl></section>
+        `<div class="stack"><section class="hero"><div><div class="label">${T('کل سرمایه')}</div><div class="big">${num(whole(L.capital(state, d.c)))} <small>${T('تومان')}</small></div></div>
+        <dl><div><dt>${T('سود معاملات')}</dt><dd>${num(whole(d.c.profit))}</dd></div><div><dt>${T('خرج کار')}</dt><dd>${num(whole(d.c.expense))}</dd></div><div><dt>${T('سود خالص کل')}</dt><dd>${num(whole(d.c.net))}</dd></div></dl></section>
         <section class="boxes">${L.ALL_IDS.map(id => boxCard(id, d)).join('')}</section>${cityTable()}
         <p class="muted small">${T('عدد بزرگ، موجودی حسابی است. «در دست» یعنی چیزی که واقعاً در صندوق هست، بعد از کم کردن طلب شما از مشتری‌ها و اضافه کردن بدهی‌تان به آن‌ها.')}</p></div>`;
     },
@@ -377,8 +385,8 @@
       const make = e => { const [tag, label, title] = what(e); return row(e.kind, e, tag, label, title, `${T('مانده')} ${num(e.after)}`, signed(e.delta), ''); };
       return head(T('صندوق {0}', cur(id)), btn('new', T('واریز، برداشت، هزینه'), { cls: 'primary', icon: 'plus', attrs: `data-kind="move" data-cur="${id}"` })) +
         `<div class="stack"><section class="hero"><div><div class="label">${T('موجودی')}</div><div class="big">${num(b.qty)} <small>${unit(id)}</small></div></div>
-        <dl><div><dt>${T('در دست')}</dt><dd>${num(d.hand[id])}</dd></div>${b.old ? `<div><dt>${T('از طلب و بدهی قبلی')}</dt><dd>${num(b.old)}</dd></div>` : ''}${id === 'IRT' ? '' : `<div><dt>${T('میانگین خرید')}</dt><dd>${b.avg ? num(b.avg) : '—'}</dd></div><div><dt>${T('نرخ امروز')}</dt><dd>${state.rates[id] ? num(state.rates[id]) : '—'}</dd></div><div><dt>${T('سود این ارز')}</dt><dd>${num(b.profit)}</dd></div>`}</dl></section>${cityTable(id)}
-        ${d.c.lots[id].length ? `<section class="card"><header><h2>${T('خریدهای فروخته‌نشده')}</h2></header><ul class="list">${d.c.lots[id].slice().reverse().map(l => `<li class="row flat2 kind"><span class="main"><b>${lotName(l.n)}</b><span>${T('نرخ')} ${num(l.rate)}${l.date ? ' · ' + dayBoth(l.date) : ''}</span></span><span class="side"><b>${money(l.qty, id)}</b></span></li>`).join('')}</ul></section>` : ''}
+        <dl><div><dt>${T('در دست')}</dt><dd>${num(d.hand[id])}</dd></div>${b.old ? `<div><dt>${T('از طلب و بدهی قبلی')}</dt><dd>${num(b.old)}</dd></div>` : ''}${id === 'IRT' ? '' : `<div><dt>${T('میانگین خرید')}</dt><dd>${b.avg ? num(b.avg) : '—'}</dd></div><div><dt>${T('نرخ امروز')}</dt><dd>${state.rates[id] ? num(state.rates[id]) : '—'}</dd></div><div><dt>${T('سود این ارز')}</dt><dd>${num(whole(b.profit))}</dd></div>`}</dl></section>${cityTable(id)}
+        ${d.c.lots[id].length ? `<section class="card"><header><h2>${T('خریدهای فروخته‌نشده')}</h2></header><ul class="list">${d.c.lots[id].slice().reverse().map(l => `<li class="row flat2 kind"><span class="main"><b>${lotName(l.n)}</b><span>${T('نرخ')} ${num(l.say || l.rate)}${l.date ? ' · ' + dayBoth(l.date) : ''}</span></span><span class="side"><b>${money(l.qty, id)}</b>${btn('new', T('فروش'), { attrs: `data-side="sell" data-cur="${id}" data-lot="${l.n}"` })}</span></li>`).join('')}</ul></section>` : ''}
         <section class="card"><header><h2>${T('گردش صندوق')}</h2></header>${log.length ? byDay(log, make) : `<p class="muted">${T('هنوز گردشی نیست.')}</p>`}</section></div>`;
     },
 
@@ -407,10 +415,10 @@
       const { y, m } = month, c = L.compute(state), days = L.daily(c, cal().from(y, m, 1), cal().from(y, m, cal().length(y, m)));
       const F = ['count', 'buy', 'sell', 'profit', 'expense', 'net'], s = {};
       F.forEach(f => { s[f] = days.reduce((a, d) => a + d[f], 0); });
-      const cells = d => F.map(f => `<td>${f === 'net' || f === 'profit' ? signed(d[f]) : num(d[f])}</td>`).join('');
+      const cells = d => F.map(f => `<td>${f === 'net' || f === 'profit' ? signed(whole(d[f])) : num(whole(d[f]))}</td>`).join('');
       return head(T('گزارش ماه'), btn('month', T('ماه قبل'), { attrs: 'data-by="-1"' }) + btn('month', T('ماه بعد'), { attrs: 'data-by="1"' }) + btn('print', T('چاپ'), { icon: 'print' })) +
-        `<div class="stack"><section class="hero"><div><div class="label">${T('سود خالص')} ${monthName(y, m)}</div><div class="big">${num(s.net)} <small>${T('تومان')}</small></div></div>
-        <dl><div><dt>${T('سود معاملات')}</dt><dd>${num(s.profit)}</dd></div><div><dt>${T('خرج کار')}</dt><dd>${num(s.expense)}</dd></div><div><dt>${T('تعداد معامله')}</dt><dd>${num(s.count)}</dd></div>${gainLine(c, cal().from(y, m, 1), cal().from(y, m, cal().length(y, m)))}</dl></section>` +
+        `<div class="stack"><section class="hero"><div><div class="label">${T('سود خالص')} ${monthName(y, m)}</div><div class="big">${num(whole(s.net))} <small>${T('تومان')}</small></div></div>
+        <dl><div><dt>${T('سود معاملات')}</dt><dd>${num(whole(s.profit))}</dd></div><div><dt>${T('خرج کار')}</dt><dd>${num(whole(s.expense))}</dd></div><div><dt>${T('تعداد معامله')}</dt><dd>${num(s.count)}</dd></div>${gainLine(c, cal().from(y, m, 1), cal().from(y, m, cal().length(y, m)))}</dl></section>` +
         (days.length ? `<section class="card"><div class="scroll"><table><thead><tr><th>${T('روز')}</th><th>${T('معامله')}</th><th>${T('خرید')}</th><th>${T('فروش')}</th><th>${T('سود')}</th><th>${T('هزینه')}</th><th>${T('خالص')}</th></tr></thead><tbody>${days.map(d => `<tr><td>${date(d.date)}${lang === 'tr' ? '' : `<br><span class="small muted">${greg(d.date)}</span>`}</td>${cells(d)}</tr>`).join('')}</tbody><tfoot><tr><td>${T('جمع ماه')}</td>${cells(s)}</tr></tfoot></table></div></section>`
           : `<div class="card empty"><p>${T('در این ماه معامله‌ای نیست.')}</p></div>`) + '</div>';
     },
@@ -590,7 +598,7 @@
   function chart(c, now) {
     const from = L.addDays(now, -13), map = new Map(L.daily(c, from, now).map(d => [d.date, d]));
     const days = Array.from({ length: 14 }, (_, i) => map.get(L.addDays(from, i)) || { date: L.addDays(from, i), net: 0 });
-    return barCard(T('سود خالص ۱۴ روز'), days.map(d => ({ v: d.net, text: `${dayBoth(d.date)}: ${fmt(d.net)}` })), date(from), T('امروز'));
+    return barCard(T('سود خالص ۱۴ روز'), days.map(d => ({ v: d.net, text: `${dayBoth(d.date)}: ${fmt(whole(d.net))}` })), date(from), T('امروز'));
   }
   // bars: { v, text }, oldest first. Pointing at a bar or touching it writes its text above.
   function barCard(title, bars, first, last) {
@@ -684,6 +692,8 @@
     const w = L.parseNum(form.elements.gw.value, lang), grams = Math.round(w * +form.elements.gu.value * +form.elements.gk.value / 750 * 1000) / 1000;
     if (!(grams > 0)) return;
     form.elements.amount.value = exact(grams);
+    const inCur = form.querySelector('[name=unit][value=cur]');
+    if (inCur) inCur.checked = true;
     if (form.dataset.kind === 'trade') preview(); else if (form.dataset.kind === 'pair') previewPair();
   }
   const check = (name, label, on) => `<label class="check"><input type="checkbox" name="${name}" ${on ? 'checked' : ''}><span>${label}</span></label>`;
@@ -898,33 +908,66 @@
 
   const sides = both => [['buy', T('خرید')], ['sell', T('فروش')]].concat(both && !staff ? [['both', T('خرید و فروش')]] : []);
 
-  /* Bought from one customer and sold to another in one go. It is saved as two ordinary trades,
-     and the sale is tied to its purchase, so the profit of the pair is always its own. */
+  // Whether amounts are written in the currency or as a sum of toman. The last choice is kept.
+  const unitSeg = v => seg('unit', [['cur', '<span class="unit-name"></span>'], ['toman', T('به تومان')]], v || (pref(UNIT) === 'toman' ? 'toman' : 'cur'));
+  function paintUnit(form) {
+    const id = form.querySelector('[name=cur]:checked').value, toman = form.querySelector('[name=unit]:checked').value === 'toman';
+    form.querySelector('.unit-name').textContent = T('به {0}', unit(id));
+    form.querySelectorAll('.unit').forEach(x => { x.textContent = `${T('مقدار')} (${toman ? T('تومان') : unit(id)})`; });
+  }
+  // A profit in toman, and the same in the currency at what one of it cost.
+  function gainText(p, t, id) {
+    const cost = (t.total - p) / t.amount;
+    return `${signed(whole(p))} ${T('تومان')}${cost > 0 && p ? ` <span class="small muted">≈ ${money(Math.round(p / cost * 100) / 100, id)}</span>` : ''}`;
+  }
+
+  /* Bought from one customer and sold to one or more others in one go. It is saved as ordinary
+     trades, each sale tied to the purchase, so every sale has a profit of its own. */
+  const saleBox = i => `<fieldset class="sale" data-i="${i}"><legend><span class="sale-name"></span></legend>
+      <div class="pair">${field('<span class="unit"></span>', 'amount' + i, '', N)}${field(T('نرخ فروش (تومان)'), 'rate' + i, '', N)}</div>
+      ${field(T('به چه کسی فروختم'), 'customer' + i, '', 'list="names" maxlength="80"')}
+      <div class="line">${check('settled' + i, T('تسویه با خریدار'), false)}${btn('sale-off', T('برداشتن'), { cls: 'danger' })}</div><output class="small"></output></fieldset>`;
   function openPair(preset) {
-    const x = Object.assign({ cur: 'USD' }, preset), who = 'list="names" maxlength="80"';
+    const x = Object.assign({ cur: 'USD' }, preset);
     show(`<form novalidate data-kind="pair" data-new="${newN()}">${titleBar(T('ثبت تازه'))}${seg('kind', Object.entries(kinds()), 'trade', 'tabs')}${seg('side', sides(true), 'both')}${seg('cur', L.CUR_IDS.map(id => [id, label(id)]), x.cur, 'grid')}
-      ${field(T('مقدار'), 'amount', exact(x.amount), N)}${goldHelp()}
-      <div class="pair">${field(T('از چه کسی خریدم'), 'customer', x.customer, who)}${field(T('نرخ خرید (تومان)'), 'rate', exact(x.rate), N)}</div>
-      <div class="pair">${field(T('به چه کسی فروختم'), 'customer2', '', who)}${field(T('نرخ فروش (تومان)'), 'rate2', '', N)}</div>
+      ${unitSeg(x.unit)}<h3>${T('خرید')}</h3><div class="pair">${field('<span class="unit"></span>', 'amount', exact(x.amount), N)}${field(T('نرخ خرید (تومان)'), 'rate', exact(x.rate), N)}</div>${goldHelp()}
+      ${field(T('از چه کسی خریدم'), 'customer', x.customer, 'list="names" maxlength="80"')}${check('settled', T('تسویه با فروشنده'), false)}
+      <div id="sales" class="stack">${saleBox(2)}</div><div>${btn('sale-add', T('فروش دیگر از همین خرید'), { icon: 'plus' })}</div>
       <div class="sum" id="sum"></div>
-      <div class="pair">${check('settled', T('تسویه با فروشنده'), false)}${check('settled2', T('تسویه با خریدار'), false)}</div>
       ${field(T('توضیح'), 'note', '', 'maxlength="200"')}${dateFields(L.today(), T('تاریخ'))}<p class="error" role="alert"></p>
       <div class="actions"><button class="btn primary">${T('ذخیره')}</button></div></form>`);
     previewPair(); showGold();
     dialog.querySelector('[name=amount]').focus();
   }
+  // An amount left empty takes what the other sales leave of the purchase, in the unit written.
   function readPair(form) {
-    const f = new FormData(form), [amount, rate, rate2] = ['amount', 'rate', 'rate2'].map(n => L.parseNum(f.get(n), lang)), day = readDate(f), n = +form.dataset.new;
-    const error = !(amount > 0) ? T('مقدار را با عدد بیشتر از صفر بنویسید.') : !(rate > 0) || !(rate2 > 0) ? T('نرخ را با عدد بیشتر از صفر بنویسید.') : !day ? T('این ماه چنین روزی ندارد؛ تاریخ را درست کنید.') : '';
-    const same = { date: day, note: f.get('note').trim(), cur: f.get('cur'), amount, place: '', ref: '', photo: '', by: '' };
-    return { error, buy: Object.assign({ n }, same, { side: 'buy', rate, customer: L.cleanName(f.get('customer')), settled: !!f.get('settled'), lot: 0 }), sell: Object.assign({ n: n + 1 }, same, { side: 'sell', rate: rate2, customer: L.cleanName(f.get('customer2')), settled: !!f.get('settled2'), lot: n }) };
+    const f = new FormData(form), get = n => (String(f.get(n)).trim() ? L.parseNum(f.get(n), lang) : null), id = f.get('cur'), toman = f.get('unit') === 'toman', day = readDate(f), n = +form.dataset.new;
+    const boxes = [...form.querySelectorAll('.sale')], written = get('amount'), rate = get('rate'), sales = boxes.map(b => ({ i: b.dataset.i, written: get('amount' + b.dataset.i), rate: get('rate' + b.dataset.i) }));
+    const empty = sales.filter(s => s.written === null), rest = Math.round(((written || 0) - sales.reduce((a, s) => a + (s.written || 0), 0)) * 1e6) / 1e6;
+    if (empty.length === 1) empty[0].written = rest;
+    const same = { date: day, note: f.get('note').trim(), cur: id, place: '', ref: '', photo: '', by: '' };
+    const make = (side, k, w, r, i, lot) => Object.assign({ n: n + k }, same, { side, rate: r, amount: toman ? L.amountFor(w, r, id) : w, toman: toman ? w : 0, customer: L.cleanName(f.get('customer' + i)), settled: !!f.get('settled' + i), lot });
+    const good = (w, r) => w > 0 && r > 0 && (!toman || L.amountFor(w, r, id) > 0);
+    const error = !(written > 0) ? T('مقدار را با عدد بیشتر از صفر بنویسید.') : !(rate > 0) || sales.some(s => !(s.rate > 0)) ? T('نرخ را با عدد بیشتر از صفر بنویسید.') : empty.length > 1 ? T('فقط مقدار یکی از فروش‌ها می‌تواند خالی بماند.') : empty.length && !(rest > 0) ? T('فروش‌های دیگر همه خرید را گرفته‌اند؛ برای این فروش چیزی نمی‌ماند.') : !good(written, rate) || sales.some(s => !good(s.written, s.rate)) ? T('مقدار را با عدد بیشتر از صفر بنویسید.') : !day ? T('این ماه چنین روزی ندارد؛ تاریخ را درست کنید.') : '';
+    return { error, rest: empty.length === 1 && rest > 0 ? { i: empty[0].i, rest } : null, trades: error ? [] : [make('buy', 0, written, rate, '', 0)].concat(sales.map((s, k) => make('sell', k + 1, s.written, s.rate, s.i, n))) };
   }
-  function withPair({ buy, sell }) { const next = copy(); next.trades.push(buy, sell); next.seq = sell.n; return next; }
+  function withPair({ trades }) { const next = copy(); next.trades.push(...trades); next.seq = trades[trades.length - 1].n; return next; }
   function previewPair() {
-    const x = readPair(dialog.querySelector('form')), line = (name, value) => `<div><span class="muted">${name}</span><b>${value}</b></div>`;
+    const form = dialog.querySelector('form'), x = readPair(form), boxes = [...form.querySelectorAll('.sale')], line = (name, value) => `<div><span class="muted">${name}</span><b>${value}</b></div>`;
+    paintUnit(form);
+    boxes.forEach((b, i) => {
+      b.querySelector('.sale-name').textContent = boxes.length > 1 ? T('فروش {0}', fmt(i + 1)) : T('فروش');
+      b.querySelector('[data-act=sale-off]').hidden = boxes.length < 2; b.querySelector('output').innerHTML = '';
+      b.querySelector('.n').placeholder = x.rest && x.rest.i === b.dataset.i ? exact(x.rest.rest) : T('خالی یعنی بقیه');
+    });
     if (x.error) { $('#sum').innerHTML = line(T('سود'), '—'); return; }
-    const row = n => L.compute(next).rows.find(t => t.n === n), next = withPair(x);
-    $('#sum').innerHTML = line(T('پول خرید'), money(row(x.buy.n).total)) + line(T('پول فروش'), money(row(x.sell.n).total)) + line(T('سود'), `${signed(row(x.sell.n).profit)} ${T('تومان')}`);
+    const next = withPair(x), c = L.compute(next), row = n => c.rows.find(t => t.n === n), id = x.trades[0].cur, buy = row(x.trades[0].n), sells = x.trades.slice(1).map(t => row(t.n));
+    sells.forEach((t, i) => { boxes[i].querySelector('output').innerHTML = `${money(t.amount, id)} = ${money(t.total)}<br>${T('سود')} ${gainText(t.profit, t, id)}`; });
+    const sold = sells.reduce((a, t) => a + t.amount, 0), left = Math.round((buy.amount - sold) * 1000) / 1000, p = sells.reduce((a, t) => a + t.profit, 0), unitCost = buy.total / buy.amount;
+    $('#sum').innerHTML = line(T('خرید'), `${money(buy.amount, id)} = ${money(buy.total)}`) + line(T('فروش'), `${money(sold, id)} = ${money(sells.reduce((a, t) => a + t.total, 0))}`) +
+      line(T('سود به تومان'), `${signed(Math.round(p))} ${T('تومان')}`) + line(T('سود به {0}', unit(id)), `${signed(Math.round(p / unitCost * 100) / 100)} ${unit(id)}`) +
+      (left > 0 ? line(T('مانده از این خرید'), money(left, id)) : '') + (left > 0 && x.trades[0].toman ? `<p class="small muted">${T('سود تومانی و ارزی یک سود است به دو زبان؛ با هم جمع نمی‌شوند.')}</p>` : '') +
+      (left < 0 ? `<p class="notice">${T('{0} بیشتر از این خرید فروخته‌اید؛ بقیه از خریدهای دیگر حساب شد.', money(-left, id))}</p>` : '');
   }
   function savePair(form) {
     const x = readPair(form);
@@ -945,10 +988,11 @@
     const top = { trade: () => seg('side', sides(!item), x.side), receipt: () => seg('dir', [['in', T('دریافت از مشتری')], ['out', T('پرداخت به مشتری')]], x.dir), move: () => seg('dir', [['expense', T('هزینه')], ['in', T('واریز')], ['out', T('برداشت')]], x.dir) }[kind]();
     show(`<form novalidate data-kind="${kind}" data-n="${item ? item.n : ''}" data-new="${item ? '' : newN()}">${titleBar(item ? T('ویرایش {0}', NAMES[kind]) : T('ثبت تازه'))}
       ${item ? '' : seg('kind', Object.entries(NAMES), kind, 'tabs')}${top}${seg('cur', curs, x.cur, 'grid')}
-      ${kind === 'trade' ? `<div class="pair">${field(T('مقدار'), 'amount', exact(x.amount), N)}${field(T('نرخ (تومان)'), 'rate', exact(x.rate), N)}</div>${staff ? '' : `<label class="field" id="lots" data-lot="${x.lot || 0}" hidden><span>${T('از کدام خرید')}</span><select name="lot"></select></label>`}<div class="sum" id="sum"></div>` : field(T('مبلغ'), 'amount', exact(x.amount), N)}${goldHelp()}
+      ${kind === 'trade' ? `${unitSeg(item ? (item.toman ? 'toman' : 'cur') : preset && preset.amount && !preset.unit ? 'cur' : preset && preset.unit)}<div class="pair">${field('<span class="unit"></span>', 'amount', exact(x.toman || x.amount), N)}${field(T('نرخ (تومان)'), 'rate', exact(x.rate), N)}</div>${staff ? '' : `<label class="field" id="lots" data-lot="${x.lot || 0}" hidden><span>${T('از کدام خرید')}</span><select name="lot"></select></label>`}<div class="sum" id="sum"></div>` : field(T('مبلغ'), 'amount', exact(x.amount), N)}${goldHelp()}
       ${kind === 'move' ? '' : field(kind === 'trade' ? T('مشتری (اختیاری)') : T('مشتری'), 'customer', x.customer, 'list="names" maxlength="80"')}
       <div id="where">${where}</div>
       ${kind === 'trade' ? seg('settled', [['', T('می‌ماند به حساب')], ['1', T('همان‌جا تسویه شد')]], x.settled ? '1' : '') : ''}
+      ${kind === 'trade' && item ? salesOf(item) : ''}
       ${kind === 'move' ? field(T('بابت'), 'note', x.note, 'maxlength="200"') : `<div class="pair">${field(T('۴ رقم آخر رسید (اختیاری)'), 'ref', digits(x.ref || ''), 'class="n" inputmode="numeric" maxlength="4"')}${field(T('توضیح'), 'note', x.note, 'maxlength="200"')}</div>`}
       ${photoField(item)}${dateFields(x.date, T('تاریخ'))}<p class="error" role="alert"></p>
       <div class="actions"><button class="btn primary">${T('ذخیره')}</button>${item ? btn('delete', T('حذف'), { cls: 'danger', attrs: `data-kind="${kind}" data-n="${item.n}"` }) : ''}</div></form>`);
@@ -962,11 +1006,11 @@
 
   function readForm(form) {
     const f = new FormData(form), kind = form.dataset.kind, trade = kind === 'trade';
-    const amount = L.parseNum(f.get('amount'), lang), rate = trade ? L.parseNum(f.get('rate'), lang) : 1, customer = L.cleanName(f.get('customer') || ''), day = readDate(f);
+    const written = L.parseNum(f.get('amount'), lang), rate = trade ? L.parseNum(f.get('rate'), lang) : 1, customer = L.cleanName(f.get('customer') || ''), day = readDate(f), toman = trade && f.get('unit') === 'toman' ? written : 0, amount = toman ? L.amountFor(toman, rate, f.get('cur')) : written;
     const error = !(amount > 0) ? T('مقدار را با عدد بیشتر از صفر بنویسید.') : !(rate > 0) ? T('نرخ را با عدد بیشتر از صفر بنویسید.') : kind === 'receipt' && !customer ? T('نام مشتری را بنویسید.') : !day ? T('این ماه چنین روزی ندارد؛ تاریخ را درست کنید.') : '';
     const item = { date: day, note: f.get('note').trim(), cur: f.get('cur'), amount, place: f.get('personal') === '1' ? '' : L.cleanName(f.get('place')) };
     if (kind !== 'move') Object.assign(item, { customer, ref: L.toLatinDigits(f.get('ref')).replace(/\D/g, '').slice(0, 4) });
-    return { error, item: Object.assign(item, trade ? { side: f.get('side'), rate, settled: f.get('settled') === '1', lot: f.get('side') === 'sell' ? +(f.get('lot') || 0) : 0 } : kind === 'move' ? { dir: f.get('dir'), personal: f.get('personal') === '1' } : { dir: f.get('dir') }) };
+    return { error, item: Object.assign(item, trade ? { side: f.get('side'), rate, settled: f.get('settled') === '1', lot: f.get('side') === 'sell' ? +(f.get('lot') || 0) : 0, toman } : kind === 'move' ? { dir: f.get('dir'), personal: f.get('personal') === '1' } : { dir: f.get('dir') }) };
   }
 
   // Warns before a sale takes someone past the credit the user gave them. It never stops the sale.
@@ -994,20 +1038,28 @@
     if (box.dataset.key === key) return;
     const want = +(pick.value || box.dataset.lot);
     box.dataset.key = key;
-    pick.innerHTML = options([['0', T('خودکار: آخرین خرید')]].concat(list.map(l => [String(l.n), `${lotName(l.n)} · ${T('نرخ')} ${fmt(l.rate)} · ${T('مانده')} ${fmt(l.qty)}`])), String(list.some(l => l.n === want) ? want : 0));
+    pick.innerHTML = options([['0', T('خودکار: آخرین خرید')]].concat(list.map(l => [String(l.n), `${lotName(l.n)} · ${T('نرخ')} ${fmt(l.say || l.rate)} · ${T('مانده')} ${fmt(l.qty)}`])), String(list.some(l => l.n === want) ? want : 0));
+  }
+
+  // For a purchase opened again: each sale made out of it, and a way to sell the rest.
+  function salesOf(item) {
+    const t = L.compute(state).rows.find(x => x.n === item.n), left = L.compute(state).lots[item.cur].find(l => l.n === item.n);
+    if (staff || !t || item.side !== 'buy') return '';
+    return `<section class="sum"><div><b>${T('فروش‌های این خرید')}</b></div>${t.out.map(o => `<div class="small"><span class="muted">${esc(o.customer || T('بدون نام'))} · ${num(o.qty)} × ${num(o.rate)}</span><span>${signed(Math.round(o.profit))}</span></div>`).join('') || `<div class="small muted">${T('هنوز چیزی از آن فروخته نشده.')}</div>`}${left ? `<div><span class="muted">${T('مانده')}</span><b>${money(left.qty, item.cur)}</b></div>${btn('new', T('فروش از این خرید'), { icon: 'plus', attrs: `data-side="sell" data-cur="${item.cur}" data-lot="${item.n}"` })}` : ''}</section>`;
   }
 
   // Shows the total, and for a sale the profit it would really get at its place in the ledger.
   function preview() {
     const form = dialog.querySelector('form'), box = $('#sum');
+    paintUnit(form);
     paintLots(form);
     const { error, item } = readForm(form);
     if (error) { box.innerHTML = `<div><span class="muted">${T('جمع')}</span><b>—</b></div>`; return; }
     const next = copy(), n = +form.dataset.n || +form.dataset.new;
     next.trades = next.trades.filter(t => t.n !== n).concat(Object.assign(item, { n }));
     const c = L.compute(next), t = c.rows.find(x => x.n === n), left = c.cash[item.cur].qty;
-    box.innerHTML = `<div><span class="muted">${T('جمع')}</span><b>${money(t.total)}</b></div>` + (staff ? '' :
-      (item.side === 'sell' ? `<div><span class="muted">${T('سود')}</span><b>${t.profit === null ? T('نرخ خرید معلوم نیست') : signed(t.profit) + ' ' + T('تومان')}</b></div>` + (t.profit === null ? '' : overLimit(next, c, item) + t.from.map(l => `<div class="small"><span class="muted">${T('از خرید {0}', lotName(l.n))}</span><span>${num(l.qty)} × ${num(l.rate)}</span></div>`).join('')) : '') +
+    box.innerHTML = (item.toman ? `<div><span class="muted">${T('مقدار')}</span><b>${money(item.amount, item.cur)}</b></div>` : '') + `<div><span class="muted">${T('جمع')}</span><b>${money(t.total)}</b></div>` + (staff ? '' :
+      (item.side === 'sell' ? `<div><span class="muted">${T('سود')}</span><b>${t.profit === null ? T('نرخ خرید معلوم نیست') : gainText(t.profit, t, item.cur)}</b></div>` + (t.profit === null ? '' : overLimit(next, c, item) + t.from.map(l => `<div class="small"><span class="muted">${T('از خرید {0}', lotName(l.n))}</span><span>${num(l.qty)} × ${num(l.say || l.rate)}</span></div>`).join('')) : '') +
       `<div><span class="muted">${T('صندوق {0} بعد از ثبت', cur(item.cur))}</span><b>${num(left, left < 0 ? 'bad' : '')}</b></div>`);
   }
 
@@ -1208,7 +1260,7 @@
   /* ---------- a customer's statement ---------- */
 
   let ranges = {};
-  const plainMoney = (x, id) => `${fmt(x)} ${unit(id)}`;
+  const plainMoney = (x, id) => `${fmt(id === 'IRT' ? whole(x) : x)} ${unit(id)}`;
   const HEAD = () => [T('تاریخ'), T('شرح'), T('بدهکار'), T('بستانکار'), T('مانده')];
   const owing = o => { const ids = L.ALL_IDS.filter(id => o[id]); return ids.length ? ids.map(id => `${o[id] > 0 ? T('بدهی شما') : T('طلب شما')} ${plainMoney(Math.abs(o[id]), id)}`) : [T('تسویه شده')]; };
   function account(c, key) {
@@ -1339,7 +1391,7 @@
     pdf: b => pdf(b.dataset.key),
     'lock-set': () => openLock(), 'lock-off': () => confirmBox(T('برداشتن قفل'), T('برنامه بدون رمز باز می‌شود.'), T('برداشتن قفل'), () => { localStorage.removeItem(LOCK); render(true); }),
     'lock-forgot': () => showLock(true), 'lock-back': () => showLock(),
-    new: b => { const x = b.dataset, preset = {}; if (x.name) preset.customer = x.name; if (x.cur) preset.cur = x.cur; if (x.dir) preset.dir = x.dir; if (x.amount) preset.amount = +x.amount; openForm(x.kind || 'trade', null, preset); },
+    new: b => { const x = b.dataset, preset = {}; if (x.name) preset.customer = x.name; if (x.cur) preset.cur = x.cur; if (x.dir) preset.dir = x.dir; if (x.amount) preset.amount = +x.amount; if (x.side) preset.side = x.side; if (x.lot) preset.lot = +x.lot; openForm(x.kind || 'trade', null, preset); },
     edit: b => { const x = state[LISTS[b.dataset.kind]].find(y => y.n === +b.dataset.n); if (x) openForm(b.dataset.kind, x); },
     person: b => openPerson(b.dataset.key),
     'person-delete': b => {
@@ -1384,6 +1436,8 @@
       const say = s => { const p = dialog.querySelector('[role=status]'); if (p) p.textContent = s; };
       try { const url = URL.createObjectURL(await S.getPhoto(doc)), img = dialog.querySelector('.full'); if (img) { img.onload = () => URL.revokeObjectURL(url); img.src = url; } say(''); } catch (e) { say(T('عکس پیدا نشد. شاید هنوز از دستگاه دیگر نرسیده.')); }
     },
+    'sale-add': () => { const all = dialog.querySelectorAll('.sale'); if (all.length >= 10) { toast(T('حداکثر ۱۰ فروش در یک بار.')); return; } const i = +all[all.length - 1].dataset.i + 1; $('#sales').insertAdjacentHTML('beforeend', saleBox(i)); previewPair(); dialog.querySelector(`[name=amount${i}]`).focus(); },
+    'sale-off': b => { b.closest('.sale').remove(); previewPair(); },
     people: openPeople,
     old: b => openOld({ customer: b.dataset.name, cur: b.dataset.cur }),
     'old-delete': b => {
@@ -1478,6 +1532,12 @@
     if (range) { const day = readDate(new FormData(range)); if (day) { ranges[range.dataset.range] = day; render(true); } return; }
     if (x.closest('#count')) { if (x.name === 'city') { countCity = x.value; render(true); } else previewCount(x.form); return; }
     if (x.closest('form[data-kind=rates]')) { if (x.name === 'auto') { if (x.checked) fillRates(x.form); } else x.form.elements.auto.checked = false; return; }
+    if (x.name === 'unit') {
+      pref(UNIT, x.value);
+      // An entry opened again keeps its size: only the way it is written changes.
+      const f = x.form, v = L.parseNum(f.elements.amount.value, lang), r = L.parseNum(f.elements.rate.value, lang);
+      if (f.dataset.n && v > 0 && r > 0) f.elements.amount.value = exact(x.value === 'toman' ? Math.round(v * r) : L.amountFor(v, r, f.elements.cur.value));
+    }
     if (x.name === 'cur') showGold();
     if (x.closest('.gold')) { fromGold(x.form); return; }
     if (x.dataset.filter) {
@@ -1489,7 +1549,7 @@
     else if (x.name === 'kind') { const name = dialog.querySelector('[name=customer]'), p = picked; openForm(x.value, null, name && name.value ? { customer: name.value } : {}); picked = p; paintPhoto(); }
     else if (x.name === 'mode') { const p = picked; openSwap(null, { side: x.value, customer: dialog.querySelector('[name=customer]').value }); picked = p; paintPhoto(); }
     else if (x.name === 'side' && (x.value === 'both') !== (x.form.dataset.kind === 'pair')) {
-      const g = n => dialog.querySelector(`[name=${n}]`).value, preset = { side: x.value, cur: dialog.querySelector('[name=cur]:checked').value, amount: L.parseNum(g('amount'), lang) || 0, rate: L.parseNum(g('rate'), lang) || 0, customer: g('customer') };
+      const g = n => dialog.querySelector(`[name=${n}]`).value, preset = { side: x.value, cur: dialog.querySelector('[name=cur]:checked').value, amount: L.parseNum(g('amount'), lang) || 0, rate: L.parseNum(g('rate'), lang) || 0, customer: g('customer'), unit: dialog.querySelector('[name=unit]:checked').value };
       if (x.value === 'both') openPair(preset); else openForm('trade', null, preset);
     } else if (x.closest('form[data-kind=pair]')) previewPair();
     else if (x.closest('form[data-kind=trade]')) preview();
