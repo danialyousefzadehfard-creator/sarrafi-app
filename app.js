@@ -1,11 +1,11 @@
 (function () {
   'use strict';
   const L = window.Ledger, S = window.Sync;
-  const P = 'sarrafi-ledger:', THEME = P + 'theme', BACKUP = P + 'last-backup', LANG = P + 'lang';
+  const P = 'sarrafi-ledger:', THEME = P + 'theme', BACKUP = P + 'last-backup', LANG = P + 'lang', LOCK = P + 'lock';
   const $ = s => document.querySelector(s);
   const view = $('#view'), dialog = $('#dialog'), toastBox = $('#toast');
   const CUR = Object.fromEntries([{ id: 'IRT', name: 'تومان', sign: 'ت' }].concat(L.CURRENCIES).map(c => [c.id, c]));
-  const LISTS = { trade: 'trades', receipt: 'receipts', move: 'moves' };
+  const LISTS = { trade: 'trades', receipt: 'receipts', move: 'moves', count: 'counts' };
 
   let state = L.emptyState(), broken = false, stale = false, lang = 'fa';
   let filters, month = null, installEvent = null, limit = 100, repeat = '';
@@ -30,6 +30,7 @@
 
   function commit(next) {
     if (broken) { toast(T('داده‌های ذخیره‌شده خوانده نشد؛ اول از تنظیمات پشتیبان را برگردانید.')); return false; }
+    L.tidy(next, L.today());
     try { S.save(state, next); } catch (e) { toast(T('ذخیره نشد. حافظه مرورگر پر یا بسته است.')); return false; }
     state = next;
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
@@ -168,7 +169,7 @@
 
   // One row for each currency and one column for each city. Empty until a city is written.
   function cityTable(only) {
-    const cities = L.byCity(state), ids = L.CUR_IDS.filter(id => (!only || id === only) && cities.some(c => c.cur[id]));
+    const cities = L.byCity(state), ids = L.ALL_IDS.filter(id => (!only || id === only) && cities.some(c => c.cur[id] && (id !== 'IRT' || c.key)));
     const shown = cities.filter(c => ids.some(id => c.cur[id]));
     if (!shown.some(c => c.key)) return '';
     return `<section class="card cities"><header><h2>${T('در دست، شهر به شهر')}</h2></header><div class="scroll"><table><thead><tr><th>${T('ارز')}</th>${shown.map(c => `<th>${esc(c.name) || T('بدون شهر')}</th>`).join('')}</tr></thead><tbody>${ids.map(id => `<tr><td>${label(id)}</td>${shown.map(c => `<td>${num(c.cur[id] || 0, c.cur[id] < 0 ? 'bad' : c.cur[id] ? '' : 'muted')}</td>`).join('')}</tr>`).join('')}</tbody></table></div></section>`;
@@ -206,6 +207,8 @@
       if (!account.on && state.trades.length + state.receipts.length + state.moves.length >= 10 && !(L.isIso(last) && last >= L.addDays(now, -7))) html += `<div class="notice line"><span>${T('یک هفته است پشتیبان نگرفته‌اید.')}</span>${btn('backup', T('گرفتن پشتیبان'))}</div>`;
       const due = people.filter(x => x.due && x.due <= now).sort((a, b) => (a.due < b.due ? -1 : 1));
       if (due.length) html += `<section class="card"><header><h2>${T('پیگیری‌های امروز')}</h2></header><ul class="list">${due.map(x => personRow(x)).join('')}</ul></section>`;
+      const old = withAges(c, people).filter(x => overdue(x) >= 30).sort((a, b) => overdue(b) - overdue(a));
+      if (old.length) html += `<section class="card"><header><h2>${T('بیشتر از ۳۰ روز تسویه نشده')}</h2></header><ul class="list">${old.slice(0, 5).map(x => personRow(x)).join('')}</ul></section>`;
       html += `<section class="card spend"><a href="#/expenses"><span class="muted small">${T('هزینه امروز')}</span><b>${sums(L.expenses(c, now, now).sum)}</b></a>${spend()}</section>`;
       html += `<section class="boxes" aria-label="${T('صندوق‌ها')}">${L.ALL_IDS.map(id => boxCard(id, d)).join('')}</section>${cityTable()}`;
       const recent = newest(c.rows).slice(0, 5);
@@ -225,7 +228,7 @@
 
     boxes() {
       const d = data();
-      return head(T('صندوق‌ها'), btn('rates', T('نرخ امروز')) + btn('new', T('واریز، برداشت، هزینه'), { cls: 'primary', icon: 'plus', attrs: 'data-kind="move"' })) +
+      return head(T('صندوق‌ها'), btn('rates', T('نرخ امروز')) + `<a class="btn" href="#/count">${T('شمارش صندوق')}</a>` + btn('new', T('واریز، برداشت، هزینه'), { cls: 'primary', icon: 'plus', attrs: 'data-kind="move"' })) +
         `<div class="stack"><section class="hero"><div><div class="label">${T('کل سرمایه')}</div><div class="big">${num(L.capital(state, d.c))} <small>${T('تومان')}</small></div></div>
         <dl><div><dt>${T('سود معاملات')}</dt><dd>${num(d.c.profit)}</dd></div><div><dt>${T('خرج کار')}</dt><dd>${num(d.c.expense)}</dd></div><div><dt>${T('سود خالص کل')}</dt><dd>${num(d.c.net)}</dd></div></dl></section>
         <section class="boxes">${L.ALL_IDS.map(id => boxCard(id, d)).join('')}</section>${cityTable()}
@@ -256,11 +259,11 @@
 
     customers() {
       const q = L.nameKey(L.toLatinDigits(filters.q)), now = L.today();
-      const test = { '': () => true, owes: c => L.ALL_IDS.some(id => c.cur[id].balance > 0), owed: c => L.ALL_IDS.some(id => c.cur[id].balance < 0), due: c => c.due };
-      const list = data().people.filter(c => test[filters.side](c) && (c.key.includes(q) || (q && L.toLatinDigits(c.phone).includes(q)) || L.nameKey(c.note).includes(q)))
-        .sort((a, b) => (b.due && b.due <= now) - (a.due && a.due <= now) || Math.abs(b.cur.IRT.balance) - Math.abs(a.cur.IRT.balance) || L.ALL_IDS.some(id => b.cur[id].balance) - L.ALL_IDS.some(id => a.cur[id].balance) || (a.last < b.last ? 1 : -1));
+      const test = { '': () => true, owes: c => L.ALL_IDS.some(id => c.cur[id].balance > 0), owed: c => L.ALL_IDS.some(id => c.cur[id].balance < 0), late: c => L.ALL_IDS.some(id => c.cur[id].balance > 0), due: c => c.due };
+      const all = data(), list = withAges(all.c, all.people).filter(c => test[filters.side](c) && (c.key.includes(q) || (q && L.toLatinDigits(c.phone).includes(q)) || L.nameKey(c.note).includes(q)))
+        .sort((a, b) => (filters.side === 'late' ? (openSince(a) < openSince(b) ? -1 : openSince(a) > openSince(b) ? 1 : 0) : 0) || (b.due && b.due <= now) - (a.due && a.due <= now) || Math.abs(b.cur.IRT.balance) - Math.abs(a.cur.IRT.balance) || L.ALL_IDS.some(id => b.cur[id].balance) - L.ALL_IDS.some(id => a.cur[id].balance) || (a.last < b.last ? 1 : -1));
       return head(T('مشتری‌ها'), btn('old', T('طلب و بدهی قبلی')) + btn('people', T('افزودن گروهی')) + btn('person', T('مشتری تازه'), { cls: 'primary', icon: 'plus' })) +
-        `<div class="filters"><input type="search" data-filter="q" value="${esc(filters.q)}" placeholder="${T('نام، تلفن یا یادداشت')}" aria-label="${T('جستجو')}"><select data-filter="side" aria-label="${T('نوع')}">${options([['', T('همه')], ['owes', T('بدهکار به من')], ['owed', T('طلبکار از من')], ['due', T('پیگیری دارد')]], filters.side)}</select></div>
+        `<div class="filters"><input type="search" data-filter="q" value="${esc(filters.q)}" placeholder="${T('نام، تلفن یا یادداشت')}" aria-label="${T('جستجو')}"><select data-filter="side" aria-label="${T('نوع')}">${options([['', T('همه')], ['owes', T('بدهکار به من')], ['owed', T('طلبکار از من')], ['late', T('قدیمی‌ترین طلب‌ها')], ['due', T('پیگیری دارد')]], filters.side)}</select></div>
         <div id="results">${list.length ? `${debts(list)}<div class="card"><ul class="list">${list.map(x => personRow(x, true)).join('')}</ul></div>` : `<div class="card empty"><p>${T('مشتری‌ای پیدا نشد. با ثبت معامله یا فیش، نام مشتری خودش اینجا می‌آید.')}</p></div>`}</div>`;
     },
 
@@ -271,7 +274,7 @@
       const used = L.ALL_IDS.filter(id => { const y = x.cur[id]; return y.old || y.bought || y.sold || y.received || y.paid; }), k = `data-key="${esc(key)}"`;
       const open = used.filter(id => x.cur[id].balance);
       const tel = L.toLatinDigits(x.phone).replace(/[^\d+]/g, ''), wa = L.intlPhone(x.phone);
-      return head(esc(x.name), btn('person', T('ویرایش'), { icon: 'edit', attrs: k }) + btn('person-delete', T('حذف'), { cls: 'danger', attrs: k }) + btn('share', T('ارسال صورت‌حساب'), { icon: 'share', attrs: k }) + btn('print', T('چاپ'), { icon: 'print' })) +
+      return head(esc(x.name), btn('person', T('ویرایش'), { icon: 'edit', attrs: k }) + btn('person-delete', T('حذف'), { cls: 'danger', attrs: k }) + `<a class="btn" href="#/s/${encodeURIComponent(key)}">${icon(ICON.share)}${T('صورت‌حساب')}</a>` + btn('print', T('چاپ'), { icon: 'print' })) +
         `<div class="stack"><section class="hero"><div><div class="label">${T('مانده تومان')} · ${status(b)}</div><div class="big">${num(Math.abs(b))} <small>${T('تومان')}</small></div></div></section>
         <div class="actions wrap no-print">${tel ? `<a class="btn" href="tel:${tel}">${icon(ICON.phone)}${T('تماس')}</a><a class="btn" href="https://wa.me/${wa}" target="_blank" rel="noopener">${icon(ICON.chat)}${T('واتساپ')}</a>` : ''}${btn('new', T('معامله'), { icon: 'plus', attrs: `data-name="${esc(x.name)}"` })}${btn('new', T('تبدیل'), { icon: 'plus', attrs: `data-kind="swap" data-name="${esc(x.name)}"` })}${btn('new', T('فیش'), { icon: 'plus', attrs: `data-kind="receipt" data-name="${esc(x.name)}"` })}</div>` +
         (x.due ? `<div class="notice line no-print"><span><b>${dayBoth(x.due)}</b> ${esc(x.dueText || T('پیگیری'))}</span>${btn('due-done', T('انجام شد'), { icon: 'check', attrs: k })}</div>` : '') +
@@ -296,9 +299,43 @@
           : `<div class="card empty"><p>${T('در این ماه معامله‌ای نیست.')}</p></div>`) + '</div>';
     },
 
+    // A customer's statement. It is written for the customer: no profit, no partner, no private note.
+    statement(key) {
+      const d = data(), x = d.people.find(p => p.key === key);
+      if (!x) return pages.customer(key);
+      const k = `data-key="${esc(key)}"`, s = account(d.c, key), cells = o => L.ALL_IDS.filter(id => o[id]);
+      const range = (name, title) => `<form data-range="${name}">${dateFields(s[name], title)}</form>`;
+      return head(`${T('صورت‌حساب')} · ${esc(x.name)}`, btn('pdf', T('ارسال PDF'), { cls: 'primary', icon: 'share', attrs: k }) + btn('share', T('متن کوتاه'), { attrs: k }) + btn('print', T('چاپ'), { icon: 'print' })) +
+        `<div class="stack"><section class="card no-print"><div class="ranges">${range('from', T('از تاریخ'))}${range('to', T('تا تاریخ'))}</div></section>
+        <section class="card"><p class="muted small">${both(s.from)} – ${both(s.to)}</p><div class="scroll"><table class="statement"><thead><tr>${HEAD().map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>
+        <tr><td></td><td>${T('مانده قبلی')}</td><td></td><td></td><td>${owing(s.open).map(esc).join('<br>')}</td></tr>
+        ${s.lines.map(l => `<tr><td>${date(l.date)}${lang === 'tr' ? '' : `<br><span class="small muted">${greg(l.date)}</span>`}</td><td>${esc(describe(l, key))}</td><td>${cells(l.delta).filter(id => l.delta[id] > 0).map(id => plainMoney(l.delta[id], id)).join('<br>')}</td><td>${cells(l.delta).filter(id => l.delta[id] < 0).map(id => plainMoney(-l.delta[id], id)).join('<br>')}</td><td>${owing(l.after).map(esc).join('<br>')}</td></tr>`).join('')}</tbody></table></div>
+        <p><b>${T('مانده نهایی')}:</b> ${owing(s.close).map(esc).join(' · ')}</p></section></div>`;
+    },
+
+    count() {
+      const city = countCity, cities = L.byCity(state), hand = countHand();
+      const list = newest(state.counts), diff = c => L.ALL_IDS.filter(id => c.items[id] && L.near(c.items[id]) !== 0);
+      return head(T('شمارش صندوق')) + `<div class="stack"><form id="count" class="card stack" novalidate><p class="muted">${T('پول واقعی را بشمارید و بنویسید. هر خانه‌ای که خالی بماند، شمرده نشده حساب می‌شود.')}</p>
+        ${cities.some(c => c.key) ? `<label class="field"><span>${T('شهر')}</span><select name="city">${options([['*', T('همه شهرها')]].concat(cities.map(c => ['=' + c.key, esc(c.name) || T('بدون شهر')])).map(([v, n]) => [esc(v), n]), esc(city))}</select></label>` : ''}
+        ${L.ALL_IDS.map(id => `<div class="countrow"><label class="field"><span>${label(id)} · ${T('در دست')} ${num(hand[id] || 0)}</span><input class="n" inputmode="decimal" name="${id}" autocomplete="off"></label><output data-id="${id}"></output></div>`).join('')}
+        ${field(T('توضیح'), 'note', '', 'maxlength="200"')}
+        ${check('fix', T('اختلاف را در صندوق هم اصلاح کن'), false)}<p class="error" role="alert"></p><div><button class="btn primary">${T('ثبت شمارش')}</button></div></form>
+        ${list.length ? `<section class="card"><header><h2>${T('شمارش‌های قبلی')}</h2></header>${byDay(list, c => `<li class="row flat2 kind"><span class="main"><b>${diff(c).length ? diff(c).map(id => { const x = L.near(c.items[id]); return `${x < 0 ? T('کسری') : T('اضافه')} ${money(Math.abs(x), id)}`; }).join(' · ') : T('درست بود')}</b><span>${[c.city ? esc(c.place) || T('بدون شهر') : '', T('{0} صندوق شمرده شد', fmt(Object.keys(c.items).length)), esc(c.note)].filter(Boolean).join(' · ')}</span></span>${btn('delete', T('حذف'), { cls: 'danger', attrs: `data-kind="count" data-n="${c.n}"` })}</li>`)}</section>` : ''}</div>`;
+    },
+
+    trash() {
+      const batches = new Map();
+      newest(state.trash).forEach(t => { if (!batches.has(t.batch)) batches.set(t.batch, []); batches.get(t.batch).push(t); });
+      const rows = [...batches].map(([batch, items]) => ({ n: batch, date: items[0].date, items }));
+      const title = b => { const t = b.items[0], x = t.item; if (t.name) return [T('مشتری'), esc(t.name)]; if (t.kind === 'counts') return [T('شمارش صندوق'), '']; return [t.kind === 'receipts' ? T('فیش') : t.kind === 'moves' ? T(MOVES[x.dir]) : x.side === 'swap' || x.side === 'deal' ? T('تبدیل') : x.side === 'buy' ? T('خرید') : T('فروش'), money(x.amount, x.cur) + (x.customer ? ' · ' + esc(x.customer) : x.note ? ' · ' + esc(x.note) : '')]; };
+      return head(T('سطل زباله'), rows.length ? btn('trash-empty', T('خالی کردن'), { cls: 'danger' }) : '') + `<div class="stack"><p class="muted">${T('هر چیزی که حذف کنید ۳۰ روز اینجا می‌ماند و می‌شود برش گرداند.')}</p>` +
+        (rows.length ? `<div class="card">${byDay(rows, b => { const [a, t] = title(b); return `<li class="row flat2 kind"><span class="main"><b>${a}${t ? ' · ' + t : ''}</b><span>${b.items.length > 1 ? T('{0} مورد', fmt(b.items.length)) : dayName(b.items[0].item.date || b.date)}</span></span>${btn('trash-back', T('برگردان'), { attrs: `data-n="${b.n}"` })}</li>`; })}</div>` : `<div class="card empty"><p>${T('سطل زباله خالی است.')}</p></div>`) + '</div>';
+    },
+
     more() {
       const link = (to, title, text) => `<li><a class="row flat2" href="#/${to}"><span class="main"><b>${title}</b><span>${text}</span></span></a></li>`;
-      return head(T('بیشتر')) + `<div class="card"><ul class="list">${link('boxes', T('صندوق‌ها'), T('موجودی هر ارز، گردش و هزینه‌ها'))}${link('expenses', T('هزینه‌ها'), T('خرج هر روز و جمع هر ماه'))}${link('receipts', T('فیش‌ها'), T('دریافت و پرداخت مشتری‌ها'))}${link('reports', T('گزارش ماه'), T('سود و هزینه هر روز'))}${link('settings', T('تنظیمات و پشتیبان'), T('زبان، ظاهر، موجودی اول، پشتیبان'))}</ul></div>`;
+      return head(T('بیشتر')) + `<div class="card"><ul class="list">${link('boxes', T('صندوق‌ها'), T('موجودی هر ارز، گردش و هزینه‌ها'))}${link('expenses', T('هزینه‌ها'), T('خرج هر روز و جمع هر ماه'))}${link('count', T('شمارش صندوق'), T('پول واقعی با دفتر یکی است؟'))}${link('receipts', T('فیش‌ها'), T('دریافت و پرداخت مشتری‌ها'))}${link('reports', T('گزارش ماه'), T('سود و هزینه هر روز'))}${link('trash', T('سطل زباله'), T('برگرداندن چیزهای حذف‌شده'))}${link('settings', T('تنظیمات و پشتیبان'), T('زبان، ظاهر، موجودی اول، پشتیبان'))}</ul></div>`;
     },
 
     settings() {
@@ -307,6 +344,7 @@
       return head(T('تنظیمات و پشتیبان')) + `<div class="stack">
         <section class="card"><header><h2>${T('زبان و ظاهر')}</h2></header><div class="stack">${radio('lang', [['fa', 'فارسی'], ['tr', 'Türkçe']], lang)}${radio('theme', [['auto', T('خودکار')], ['light', T('روشن')], ['dark', T('تیره')]], theme)}
           ${installEvent ? `<div>${btn('install', T('نصب روی این دستگاه'))}</div>` : `<p class="muted small">${T('برای نصب: در کروم از منوی مرورگر «نصب برنامه»، و در آیفون از دکمه اشتراک‌گذاری سافاری «Add to Home Screen» را بزنید.')}</p>`}</div></section>
+        <section class="card"><header><h2>${T('قفل برنامه')}</h2></header><p class="muted">${lockData() ? T('روشن است.') : T('با یک رمز کوتاه، کسی که گوشی شما را بردارد حساب‌ها را نمی‌بیند.')}</p><div class="actions tools wrap">${btn('lock-set', lockData() ? T('عوض کردن رمز قفل') : T('گذاشتن قفل'))}${lockData() ? btn('lock-off', T('برداشتن قفل'), { cls: 'danger' }) : ''}</div></section>
         ${accountCard()}
         <section class="card"><header><h2>${T('پشتیبان')}</h2></header><div class="stack">
           <p>${S.status().on ? T('داده‌ها هم روی این دستگاه است و هم در حساب شما. فایل پشتیبان یک نسخه اضافه برای احتیاط است.') : T('داده‌ها فقط در این مرورگر است و جایی فرستاده نمی‌شود. اگر حافظه مرورگر پاک شود یا دستگاه گم شود، فقط با فایل پشتیبان برمی‌گردد.')}</p>
@@ -384,11 +422,15 @@
     return `<section class="card debts"><header><h2>${T('جمع طلب و بدهی')}</h2></header><div class="scroll"><table><thead><tr><th>${T('ارز')}</th><th>${T('طلب من')}</th><th>${T('بدهی من')}</th></tr></thead><tbody>${ids.map(id => `<tr><td>${label(id)}</td><td>${num(sum(id, 1), sum(id, 1) ? 'good' : 'muted')}</td><td>${num(sum(id, -1), sum(id, -1) ? 'bad' : 'muted')}</td></tr>`).join('')}</tbody></table></div></section>`;
   }
 
+  // For how many days the oldest balance owed to the user is open; 0 when not known.
+  const openSince = c => (c.since ? L.ALL_IDS.filter(id => c.cur[id].balance > 0 && c.since[id]).map(id => c.since[id]).sort()[0] || '' : '');
+  const overdue = c => { const s = openSince(c); return s ? Math.max(0, Math.round((Date.parse(L.today()) - Date.parse(s)) / 864e5)) : 0; };
+  const withAges = (c, people) => { const a = L.ages(state, c.rows); people.forEach(p => { p.since = a.get(p.key); }); return people; };
   function personRow(c, tools) {
     const late = c.due && c.due <= L.today();
     const sub = c.due ? `${[dayName(c.due), greg(c.due)].filter(Boolean).join(' · ')} · ${esc(c.dueText || T('پیگیری'))}` : c.last ? [dayName(c.last), greg(c.last)].filter(Boolean).join(' · ') : digits(esc(c.phone)) || T('بدون معامله');
     // Every currency with a balance: first what the customer owes, then what the user owes.
-    const sides = [1, -1].map(f => { const ids = L.ALL_IDS.filter(id => c.cur[id].balance * f > 0); return ids.length ? `<span>${status(f)}</span>` + ids.map(id => `<b class="${tone(f)}">${money(Math.abs(c.cur[id].balance), id)}</b>`).join('') : ''; }).join('');
+    const sides = [1, -1].map(f => { const ids = L.ALL_IDS.filter(id => c.cur[id].balance * f > 0); const old = f > 0 ? overdue(c) : 0; return ids.length ? `<span>${status(f)}${old ? ' · ' + T('{0} روز', fmt(old)) : ''}</span>` + ids.map(id => `<b class="${tone(f)}">${money(Math.abs(c.cur[id].balance), id)}</b>`).join('') : ''; }).join('');
     return `<li${tools ? ' class="with-edit"' : ''}><a class="row" href="#/c/${encodeURIComponent(c.key)}"><span class="avatar">${esc(Array.from(c.name)[0])}</span><span class="main"><b>${esc(c.name)}</b><span class="${late ? 'late' : ''}">${sub}</span></span><span class="side">${sides || `<span>${status(0)}</span>`}</span></a>${tools ? `<button type="button" class="btn icon no-print" data-act="person" data-key="${esc(c.key)}" aria-label="${T('ویرایش یا حذف {0}', esc(c.name))}">${icon(ICON.edit)}</button>` : ''}</li>`;
   }
 
@@ -406,15 +448,16 @@
   /* ---------- rendering ---------- */
 
   // Which navigation item is lit for pages that have none of their own on a phone.
-  const UNDER = { expenses: 'more', receipts: 'more', boxes: 'more', reports: 'more', settings: 'more' };
+  const UNDER = { expenses: 'more', count: 'more', trash: 'more', receipts: 'more', boxes: 'more', reports: 'more', settings: 'more' };
 
   function currentPage() {
     const path = location.hash.replace(/^#\/?/, ''), at = path.indexOf('/'), name = at < 0 ? path || 'home' : path.slice(0, at);
     let arg = '';
     try { arg = decodeURIComponent(at < 0 ? '' : path.slice(at + 1)); } catch (e) { /* a broken link shows "not found" */ }
     if (name === 'c') return { tab: 'customers', html: () => pages.customer(arg) };
+    if (name === 's') return { tab: 'customers', html: () => pages.statement(arg) };
     if (name === 'box') return { tab: 'boxes', html: () => pages.box(arg) };
-    const tab = Object.prototype.hasOwnProperty.call(pages, name) && !['customer', 'box'].includes(name) ? name : 'home';
+    const tab = Object.prototype.hasOwnProperty.call(pages, name) && !['customer', 'box', 'statement'].includes(name) ? name : 'home';
     return { tab, html: pages[tab] };
   }
 
@@ -467,6 +510,15 @@
   // Cities already used come first; two common ones are offered until then.
   const places = () => { const seen = new Map(); state.trades.concat(state.receipts, state.moves).forEach(t => [t.place, t.place2].forEach(p => { if (L.nameKey(p)) seen.set(L.nameKey(p), p); })); if (seen.size < 2) [T('تبریز'), T('استانبول')].forEach(p => { if (!seen.has(L.nameKey(p))) seen.set(L.nameKey(p), p); }); return `<datalist id="places">${Array.from(seen.values()).map(p => `<option value="${esc(p)}">`).join('')}</datalist>`; };
   const city = (label, name, v) => field(label, name, v, 'list="places" maxlength="40"');
+  // Gold is kept in grams of 18 karat (750). This works them out from a mesghal or another karat.
+  const goldHelp = () => `<details class="gold" hidden><summary>${T('حساب از مثقال یا عیار دیگر')}</summary><div class="pair">${field(T('وزن'), 'gw', '', N)}<label class="field"><span>${T('واحد')}</span><select name="gu">${options([['1', T('گرم')], ['4.6083', T('مثقال')]], '1')}</select></label></div><label class="field"><span>${T('عیار')}</span><select name="gk">${options([750, 705, 875, 900, 916, 995, 999].map(k => [String(k), digits(k)]), '750')}</select></label></details>`;
+  const showGold = () => { const box = dialog.querySelector('.gold'), on = dialog.querySelector('[name=cur]:checked'); if (box) box.hidden = !on || on.value !== 'GOLD'; };
+  function fromGold(form) {
+    const w = L.parseNum(form.elements.gw.value, lang), grams = Math.round(w * +form.elements.gu.value * +form.elements.gk.value / 750 * 1000) / 1000;
+    if (!(grams > 0)) return;
+    form.elements.amount.value = exact(grams);
+    if (form.dataset.kind === 'trade') preview();
+  }
   const check = (name, label, on) => `<label class="check"><input type="checkbox" name="${name}" ${on ? 'checked' : ''}><span>${label}</span></label>`;
   const titleBar = text => `<div class="title"><h2 id="dialog-title">${text}</h2><button type="button" class="btn icon" data-act="close" aria-label="${T('بستن')}">${icon(ICON.close)}</button></div>`;
 
@@ -487,8 +539,9 @@
       <p class="muted small">${T('طلب یا بدهی‌ای که قبل از این دفتر مانده. در همه حساب‌ها می‌آید ولی سود را عوض نمی‌کند.')}</p>
       ${field(T('مشتری'), 'customer', customer, was ? 'readonly' : 'list="names" maxlength="80"')}
       ${seg('dir', [['1', T('بدهکار به من')], ['-1', T('طلبکار از من')]], was < 0 ? '-1' : '1')}${seg('cur', (was ? [id] : L.ALL_IDS).map(x => [x, label(x)]), id || 'IRT', 'grid')}
-      ${field(T('مبلغ'), 'amount', exact(Math.abs(was)), N)}<p class="error" role="alert"></p>
+      ${field(T('مبلغ'), 'amount', exact(Math.abs(was)), N)}${goldHelp()}<p class="error" role="alert"></p>
       <div class="actions"><button class="btn primary">${T('ذخیره')}</button>${was ? btn('old-delete', T('حذف'), { cls: 'danger', attrs: `data-name="${esc(customer)}" data-cur="${id}"` }) : ''}</div></form>`);
+    showGold();
     dialog.querySelector(`[name=${customer ? 'amount' : 'customer'}]`).focus();
   }
 
@@ -617,7 +670,7 @@
     const top = { trade: () => seg('side', [['buy', T('خرید')], ['sell', T('فروش')]], x.side), receipt: () => seg('dir', [['in', T('دریافت از مشتری')], ['out', T('پرداخت به مشتری')]], x.dir), move: () => seg('dir', [['expense', T('هزینه')], ['in', T('واریز')], ['out', T('برداشت')]], x.dir) }[kind]();
     show(`<form novalidate data-kind="${kind}" data-n="${item ? item.n : ''}" data-new="${item ? '' : newN()}">${titleBar(item ? T('ویرایش {0}', NAMES[kind]) : T('ثبت تازه'))}
       ${item ? '' : seg('kind', Object.entries(NAMES), kind, 'tabs')}${top}${seg('cur', curs, x.cur, 'grid')}
-      ${kind === 'trade' ? `<div class="pair">${field(T('مقدار'), 'amount', exact(x.amount), N)}${field(T('نرخ (تومان)'), 'rate', exact(x.rate), N)}</div><div class="sum" id="sum"></div>` : field(T('مبلغ'), 'amount', exact(x.amount), N)}
+      ${kind === 'trade' ? `<div class="pair">${field(T('مقدار'), 'amount', exact(x.amount), N)}${field(T('نرخ (تومان)'), 'rate', exact(x.rate), N)}</div><div class="sum" id="sum"></div>` : field(T('مبلغ'), 'amount', exact(x.amount), N)}${goldHelp()}
       ${kind === 'move' ? '' : field(kind === 'trade' ? T('مشتری (اختیاری)') : T('مشتری'), 'customer', x.customer, 'list="names" maxlength="80"')}
       <div id="where">${where}</div>
       ${kind === 'trade' ? seg('settled', [['', T('می‌ماند به حساب')], ['1', T('همان‌جا تسویه شد')]], x.settled ? '1' : '') : ''}
@@ -625,18 +678,18 @@
       ${dateFields(x.date, T('تاریخ'))}<p class="error" role="alert"></p>
       <div class="actions"><button class="btn primary">${T('ذخیره')}</button>${item ? btn('delete', T('حذف'), { cls: 'danger', attrs: `data-kind="${kind}" data-n="${item.n}"` }) : ''}</div></form>`);
     if (kind === 'trade') preview();
-    showWhere();
+    showWhere(); showGold();
     if (!item) dialog.querySelector('[name=amount]').focus();
   }
 
-  // Toman is not split by city, and personal spending touches no box.
-  const showWhere = () => { $('#where').hidden = dialog.querySelector('[name=cur]:checked').value === 'IRT' || !!dialog.querySelector('[name=personal][value="1"]:checked'); };
+  // Personal spending touches no box, so it has no city.
+  const showWhere = () => { $('#where').hidden = !!dialog.querySelector('[name=personal][value="1"]:checked'); };
 
   function readForm(form) {
     const f = new FormData(form), kind = form.dataset.kind, trade = kind === 'trade';
     const amount = L.parseNum(f.get('amount'), lang), rate = trade ? L.parseNum(f.get('rate'), lang) : 1, customer = L.cleanName(f.get('customer') || ''), day = readDate(f);
     const error = !(amount > 0) ? T('مقدار را با عدد بیشتر از صفر بنویسید.') : !(rate > 0) ? T('نرخ را با عدد بیشتر از صفر بنویسید.') : kind === 'receipt' && !customer ? T('نام مشتری را بنویسید.') : !day ? T('این ماه چنین روزی ندارد؛ تاریخ را درست کنید.') : '';
-    const item = { date: day, note: f.get('note').trim(), cur: f.get('cur'), amount, place: f.get('cur') === 'IRT' || f.get('personal') === '1' ? '' : L.cleanName(f.get('place')) };
+    const item = { date: day, note: f.get('note').trim(), cur: f.get('cur'), amount, place: f.get('personal') === '1' ? '' : L.cleanName(f.get('place')) };
     if (kind !== 'move') Object.assign(item, { customer, ref: L.toLatinDigits(f.get('ref')).replace(/\D/g, '').slice(0, 4) });
     return { error, item: Object.assign(item, trade ? { side: f.get('side'), rate, settled: f.get('settled') === '1' } : kind === 'move' ? { dir: f.get('dir'), personal: f.get('personal') === '1' } : { dir: f.get('dir') }) };
   }
@@ -750,12 +803,136 @@
     $('#yes').onclick = () => { dialog.close(); fn(); };
   }
 
+  /* ---------- screen lock ---------- */
+
+  /* A PIN on this device. It keeps out someone who picks up the phone; it does not encrypt the
+     data. Only a slow hash of the PIN is kept. The account's password opens a forgotten one. */
+  const lockBox = $('#lock'), LOCK_AFTER = 60000;
+  let away = 0, tries = 0, waitUntil = 0;
+  const lockData = () => { try { return JSON.parse(pref(LOCK)); } catch (e) { return null; } };
+  const hex = b => Array.from(new Uint8Array(b)).map(x => x.toString(16).padStart(2, '0')).join('');
+  async function pinHash(pin, salt) {
+    const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(pin), 'PBKDF2', false, ['deriveBits']);
+    return hex(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: new TextEncoder().encode(salt), iterations: 200000 }, key, 256));
+  }
+  const pinOf = s => L.toLatinDigits(String(s)).trim();
+  const pinField = (name, title) => field(title, name, '', 'type="password" inputmode="numeric" maxlength="8" dir="ltr"').replace('autocomplete="off"', 'autocomplete="new-password"');
+
+  function openLock() {
+    show(`<form novalidate data-kind="lock">${titleBar(T('قفل برنامه'))}<p class="muted">${T('هر بار که برنامه را باز کنید یا یک دقیقه از آن بیرون باشید، این رمز را می‌پرسد. فقط برای همین دستگاه است.')}</p>
+      ${S.status().on ? '' : `<p class="notice">${T('هنوز وارد حساب نشده‌اید. اگر این رمز را فراموش کنید، راهی برای باز کردن برنامه نیست.')}</p>`}
+      ${pinField('pin', T('رمز ۴ تا ۸ رقمی'))}${pinField('pin2', T('تکرار رمز'))}<p class="error" role="alert"></p><div class="actions"><button class="btn primary">${T('ذخیره')}</button></div></form>`);
+    dialog.querySelector('[name=pin]').focus();
+  }
+  async function saveLock(form) {
+    const pin = pinOf(form.elements.pin.value), say = s => { form.querySelector('.error').textContent = s; };
+    if (!/^\d{4,8}$/.test(pin)) { say(T('رمز باید ۴ تا ۸ رقم باشد.')); return; }
+    if (pin !== pinOf(form.elements.pin2.value)) { say(T('دو رمز یکی نیست.')); return; }
+    const salt = hex(crypto.getRandomValues(new Uint8Array(16)));
+    localStorage.setItem(LOCK, JSON.stringify({ salt, hash: await pinHash(pin, salt) }));
+    dialog.close(); render(true); toast(T('قفل روشن شد'));
+  }
+  function showLock(forgot) {
+    if (!lockData()) return;
+    const on = S.status().on;
+    lockBox.innerHTML = `<form novalidate data-kind="${forgot ? 'unlock-password' : 'unlock'}"><img src="icons/icon-192.png" alt="" width="64" height="64"><h2>${T('دفتر صرافی')}</h2>
+      ${!forgot ? pinField('pin', T('رمز قفل')) : on ? field(T('ایمیل'), 'email', S.status().email, 'type="email" dir="ltr"') + field(T('رمز حساب'), 'password', '', 'type="password" dir="ltr"').replace('autocomplete="off"', 'autocomplete="current-password"') : `<p>${T('این دستگاه به حسابی وصل نیست، پس فقط همان رمز قفل آن را باز می‌کند.')}</p>`}
+      <p class="error" role="alert"></p>${forgot && !on ? '' : `<button class="btn primary">${T('باز کردن')}</button>`}${btn(forgot ? 'lock-back' : 'lock-forgot', forgot ? T('برگشت') : T('رمز را فراموش کرده‌ام'))}</form>`;
+    if (!lockBox.open) lockBox.showModal();
+    const first = lockBox.querySelector('input');
+    if (first) first.focus();
+  }
+  const opened = () => { tries = 0; lockBox.close(); lockBox.innerHTML = ''; };
+  async function unlock(form) {
+    const say = s => { form.querySelector('.error').textContent = s; }, lock = lockData(), left = Math.ceil((waitUntil - Date.now()) / 1000);
+    if (left > 0) { say(T('{0} ثانیه صبر کنید.', fmt(left))); return; }
+    if (lock && await pinHash(pinOf(form.elements.pin.value), lock.salt) !== lock.hash) {
+      if (++tries >= 5) { waitUntil = Date.now() + 30000; tries = 0; }
+      form.elements.pin.value = ''; say(T('رمز درست نیست.')); return;
+    }
+    opened();
+  }
+  async function unlockPassword(form) {
+    const say = s => { form.querySelector('.error').textContent = s; };
+    say(T('چند لحظه صبر کنید…'));
+    try { (await S.signIn(form.elements.email.value.trim(), form.elements.password.value)).join(false); localStorage.removeItem(LOCK); opened(); render(true); toast(T('قفل برداشته شد؛ از تنظیمات رمز تازه بگذارید.')); } catch (e) { say(why(e)); }
+  }
+  lockBox.addEventListener('cancel', e => e.preventDefault());
+  // Some browsers close a dialog on a second Escape whatever the page says.
+  lockBox.addEventListener('close', () => { if (lockBox.innerHTML) showLock(); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) away = Date.now(); else if (away && Date.now() - away >= LOCK_AFTER && !lockBox.open) showLock(); });
+
   /* ---------- files and sharing ---------- */
 
   function download(name, text, type) {
     const a = document.createElement('a'), url = URL.createObjectURL(new Blob([text], { type }));
     a.href = url; a.download = name; a.click();
     setTimeout(() => URL.revokeObjectURL(url), 10000);
+  }
+
+  /* ---------- a customer's statement ---------- */
+
+  let ranges = {};
+  const plainMoney = (x, id) => `${fmt(x)} ${unit(id)}`;
+  const HEAD = () => [T('تاریخ'), T('شرح'), T('بدهکار'), T('بستانکار'), T('مانده')];
+  const owing = o => { const ids = L.ALL_IDS.filter(id => o[id]); return ids.length ? ids.map(id => `${o[id] > 0 ? T('بدهی شما') : T('طلب شما')} ${plainMoney(Math.abs(o[id]), id)}`) : [T('تسویه شده')]; };
+  function account(c, key) {
+    const all = L.statement(state, c.rows, key, '0000', '9999').lines, now = L.today();
+    const from = ranges.from || (all.length ? all[0].date : now), to = ranges.to || (all.length && all[all.length - 1].date > now ? all[all.length - 1].date : now);
+    return Object.assign({ from, to }, L.statement(state, c.rows, key, from, to));
+  }
+  // What an entry was, in words for the customer.
+  function describe(l, key) {
+    const x = l.item, m = plainMoney, end = s => (s ? ' · ' + T('تسویه شده') : '');
+    if (l.kind === 'receipt') return (x.dir === 'in' ? T('دریافت از شما: {0}', m(x.amount, x.cur)) : T('پرداخت به شما: {0}', m(x.amount, x.cur))) + (x.ref ? ' · ' + T('رسید {0}', digits(x.ref)) : '');
+    if (x.side === 'swap') return T('به شما {0}، از شما {1}', m(x.amount, x.cur), m(x.amount2, x.cur2)) + end(x.settled);
+    if (x.side === 'deal') {
+      const mine = L.nameKey(x.customer) === key, a = m(x.amount, x.cur), b = m(mine ? x.amount2 : x.amount3, x.cur2);
+      return ((x.dir === 'in') === mine ? T('به شما {0}، از شما {1}', b, a) : T('به شما {0}، از شما {1}', a, b)) + end(mine ? x.settled : x.settled2);
+    }
+    return `${x.side === 'buy' ? T('خرید از شما: {0}', m(x.amount, x.cur)) : T('فروش به شما: {0}', m(x.amount, x.cur))} × ${fmt(x.rate)}${end(x.settled)}`;
+  }
+  async function pdf(key) {
+    const d = data(), x = d.people.find(p => p.key === key), s = account(d.c, key), ids = (o, f) => L.ALL_IDS.filter(id => o[id] * f > 0).map(id => plainMoney(Math.abs(o[id]), id));
+    try {
+      const file = new File([await window.Pdf.make({
+        rtl: lang !== 'tr', title: `${T('صورت‌حساب')} ${x.name}`, lines: [`${both(s.from)} – ${both(s.to)}`], head: HEAD(), widths: [20, 34, 18, 18, 26],
+        rows: [[[''], [T('مانده قبلی')], [''], [''], owing(s.open)]].concat(s.lines.map(l => [[date(l.date), greg(l.date)].filter(Boolean), [describe(l, key)], ids(l.delta, 1).concat(''), ids(l.delta, -1).concat(''), owing(l.after)].map(c => (c.length > 1 ? c.filter(Boolean) : c)))),
+        foot: [`${T('مانده نهایی')}:`].concat(owing(s.close)), page: (i, n) => T('صفحه {0} از {1}', fmt(i), fmt(n))
+      })], `statement-${s.to}.pdf`, { type: 'application/pdf' });
+      if (navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file] }); return; } catch (e) { if (e.name === 'AbortError') return; } }
+      download(file.name, file, 'application/pdf'); toast(T('فایل PDF ذخیره شد'));
+    } catch (e) { toast(T('PDF ساخته نشد. از دکمه چاپ استفاده کنید.')); }
+  }
+
+  /* ---------- counting the boxes ---------- */
+
+  let countCity = '*';
+  function countHand() {
+    if (countCity === '*') return data().hand;
+    const c = L.byCity(state).find(x => '=' + x.key === countCity);
+    return c ? c.cur : {};
+  }
+  // Nothing written is '', and what is not a number is NaN.
+  const counted = (form, id) => { const s = form.elements[id].value.trim(); return s ? L.parseNum(s, lang) : ''; };
+  function previewCount(form) {
+    const hand = countHand();
+    L.ALL_IDS.forEach(id => {
+      const v = counted(form, id), x = v === '' ? 0 : L.near({ real: v, book: hand[id] || 0 }), out = form.querySelector(`output[data-id=${id}]`);
+      out.className = v === '' || isNaN(v) ? '' : x ? (x < 0 ? 'bad' : 'warn') : 'good';
+      out.textContent = v === '' || isNaN(v) ? '' : x ? `${x < 0 ? T('کسری') : T('اضافه')} ${fmt(Math.abs(x))}` : T('درست');
+    });
+  }
+  function saveCount(form) {
+    const hand = countHand(), items = {}, say = s => { form.querySelector('.error').textContent = s; };
+    for (const id of L.ALL_IDS) { const v = counted(form, id); if (v === '') continue; if (isNaN(v) || v < 0) { say(T('همه خانه‌ها باید عدد باشند.')); return; } items[id] = { real: v, book: hand[id] || 0 }; }
+    if (!Object.keys(items).length) { say(T('حداقل یک صندوق را بشمارید.')); return; }
+    const next = copy(), city = countCity !== '*', place = city ? (L.byCity(state).find(x => '=' + x.key === countCity) || { name: '' }).name : '', day = L.today();
+    let n = newN();
+    next.counts.push({ n, date: day, note: form.elements.note.value.trim(), city, place, items });
+    if (form.elements.fix.checked) Object.keys(items).forEach(id => { const x = L.near(items[id]); if (x) next.moves.push({ n: ++n, date: day, note: x < 0 ? T('کسری شمارش') : T('اضافه شمارش'), dir: x < 0 ? 'out' : 'in', cur: id, amount: Math.abs(x), place, personal: false }); });
+    next.seq = n;
+    if (commit(next)) { render(); toast(T('شمارش ثبت شد')); }
   }
 
   // Written for the customer, so it says nothing about the user's own profit.
@@ -811,7 +988,15 @@
 
   /* ---------- events ---------- */
 
+  // Puts back only what was removed: others may have changed meanwhile on another device.
+  const undo = batch => toast(T('حذف شد'), T('برگردان'), () => { const next = copy(); L.restore(next, batch); if (commit(next)) render(true); });
+
   const actions = {
+    'trash-back': b => { const next = copy(); L.restore(next, +b.dataset.n); if (commit(next)) { render(true); toast(T('برگشت')); } },
+    'trash-empty': () => confirmBox(T('خالی کردن سطل زباله'), T('همه چیزهای داخل سطل برای همیشه پاک می‌شود.'), T('خالی کردن'), () => { if (commit(Object.assign(copy(), { trash: [] }))) render(); }),
+    pdf: b => pdf(b.dataset.key),
+    'lock-set': () => openLock(), 'lock-off': () => confirmBox(T('برداشتن قفل'), T('برنامه بدون رمز باز می‌شود.'), T('برداشتن قفل'), () => { localStorage.removeItem(LOCK); render(true); }),
+    'lock-forgot': () => showLock(true), 'lock-back': () => showLock(),
     new: b => { const x = b.dataset, preset = {}; if (x.name) preset.customer = x.name; if (x.cur) preset.cur = x.cur; if (x.dir) preset.dir = x.dir; if (x.amount) preset.amount = +x.amount; openForm(x.kind || 'trade', null, preset); },
     edit: b => { const x = state[LISTS[b.dataset.kind]].find(y => y.n === +b.dataset.n); if (x) openForm(b.dataset.kind, x); },
     person: b => openPerson(b.dataset.key),
@@ -823,10 +1008,10 @@
         .concat(open.length ? T('حسابش هنوز باز است: {0}.', open.map(id => `${money(Math.abs(c.cur[id].balance), id)} (${status(c.cur[id].balance)})`).join(lang === 'tr' ? ', ' : '، ')) : [])
         .concat(gone.deals.length ? T('{0} تبدیل که طرف دیگری هم دارد می‌ماند و فقط نام این مشتری از آن برداشته می‌شود.', fmt(gone.deals.length)) : []).join('<br>');
       confirmBox(T('حذف «{0}»', esc(c.name)), text, T('حذف مشتری'), () => {
-        const next = copy(), was = L.removePerson(next, c.name);
+        const next = copy(), batch = L.discard(next, L.removePerson(next, c.name), c.name, newN(), L.today());
         if (!commit(next)) return;
         if (location.hash.startsWith('#/c/')) location.hash = '#/customers'; else render(true);
-        toast(T('حذف شد'), T('برگردان'), () => { if (commit(L.restorePerson(copy(), was))) render(true); });
+        undo(batch);
       });
     },
     people: openPeople,
@@ -843,10 +1028,10 @@
     delete: b => {
       const next = copy(), k = LISTS[b.dataset.kind], gone = next[k].find(x => x.n === +b.dataset.n);
       next[k] = next[k].filter(x => x.n !== +b.dataset.n);
+      if (!gone) return;
+      const batch = L.discard(next, { [k]: [gone] }, '', newN(), L.today());
       if (!commit(next)) return;
-      dialog.close(); render(true);
-      // Puts back this one entry only: others may have changed meanwhile on another device.
-      if (gone) toast(T('حذف شد'), T('برگردان'), () => { const back = copy(); back[k].push(gone); if (commit(back)) render(true); });
+      dialog.close(); render(true); undo(batch);
     },
     'due-done': b => {
       const next = copy(), p = next.people.find(x => L.nameKey(x.name) === b.dataset.key);
@@ -884,8 +1069,8 @@
 
   document.addEventListener('submit', e => {
     e.preventDefault();
-    const f = e.target, save = { person: savePerson, people: savePeople, rates: saveRates, old: saveOld, swap: saveSwap, password: changePassword, login: x => login(x, !!e.submitter && e.submitter.value === 'new') }[f.dataset.kind];
-    if (f.id === 'opening') saveOpening(f); else if (save) save(f); else if (f.dataset.kind) saveEntry(f);
+    const f = e.target, save = { person: savePerson, people: savePeople, rates: saveRates, old: saveOld, swap: saveSwap, lock: saveLock, unlock, 'unlock-password': unlockPassword, password: changePassword, login: x => login(x, !!e.submitter && e.submitter.value === 'new') }[f.dataset.kind];
+    if (f.id === 'count') saveCount(f); else if (f.id === 'opening') saveOpening(f); else if (save) save(f); else if (f.dataset.kind) saveEntry(f);
   });
 
   /* Groups thousands while typing and keeps the caret beside the same digit.
@@ -913,12 +1098,17 @@
   document.addEventListener('input', e => {
     const x = e.target;
     if (x.matches('input.n') && x.name !== 'ref') group(x, e);
-    const typing = x.closest('#opening, form[data-kind=login]');
+    const typing = x.closest('#opening, #count, form[data-kind=login]');
     if (typing) typing.dataset.dirty = '1';
     if (x.matches('.date select')) {
       const box = x.closest('fieldset'), out = box.querySelector('.greg'), v = n => +box.querySelector(`[name=${n}]`).value;
       if (out) out.textContent = gregText(cal().from(v('jy'), v('jm'), v('jd')));
     }
+    const range = x.closest('form[data-range]');
+    if (range) { const day = readDate(new FormData(range)); if (day) { ranges[range.dataset.range] = day; render(true); } return; }
+    if (x.closest('#count')) { if (x.name === 'city') { countCity = x.value; render(true); } else previewCount(x.form); return; }
+    if (x.name === 'cur') showGold();
+    if (x.closest('.gold')) { fromGold(x.form); return; }
     if (x.dataset.filter) {
       filters[x.dataset.filter] = x.value; limit = 100;
       redrawResults();
@@ -933,7 +1123,7 @@
   });
   document.addEventListener('change', e => { if (e.target.id === 'file' && e.target.files[0]) { restore(e.target.files[0]); e.target.value = ''; } });
 
-  window.addEventListener('hashchange', () => { resetFilters(); if (dialog.open) dialog.close(); render(); view.focus({ preventScroll: true }); });
+  window.addEventListener('hashchange', () => { resetFilters(); ranges = {}; if (dialog.open) dialog.close(); render(); view.focus({ preventScroll: true }); });
   // Another tab saved: take its data, so that this one never writes over it.
   window.addEventListener('storage', e => { if (e.key === S.DATA || e.key === null) { load(); refresh(); } });
   dialog.addEventListener('close', () => { dialog.innerHTML = ''; if (stale) refresh(); });
@@ -950,7 +1140,7 @@
     }).catch(() => { /* the app still works, only not offline */ });
   }
 
-  setLang(pref(LANG)); load(); setTheme(); render();
+  setLang(pref(LANG)); load(); setTheme(); render(); showLock();
   S.start(changed => {
     if (changed) load();
     const line = $('#sync');

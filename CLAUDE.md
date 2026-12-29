@@ -6,6 +6,7 @@ Currency-exchange ledger with a small CRM. Persian (RTL) first, Turkish second. 
 | --- | --- |
 | `core.js` | all calculations, Solar Hijri dates, number parsing, backup validation, CSV. No DOM |
 | `app.js` | pages (`pages.*`), entry forms, click handlers (`actions.*`), account card |
+| `pdf.js` | makes a PDF of a table: drawn on a canvas, no app state |
 | `sync.js` | this device's storage, sign-in, sync. No DOM |
 | `supabase/` | database table with its access rules, and sign-in settings |
 | `i18n.js` | Turkish texts, keyed by the Persian text in `T('...')`. A missing one fails the tests |
@@ -27,9 +28,14 @@ Rules
 - A new field on a saved entry: also raise `V` in sync.js, so that updated devices fetch everything again.
 - A swap is a trade with `side: 'swap'`: gives `amount` of `cur`, takes `amount2` of `cur2`, with optional `place`/`place2` and an optional toman `rate` (0 when empty). Rules are in `swap()` in core.js.
 - A deal is a trade with `side: 'deal'`: `amount` of `cur` passes between `customer` and `partner` (`dir` 'in': the customer gives it), against `amount2` (customer) and `amount3` (partner) of `cur2`. The gap is the `gain`, in `cur2`; `gains()` adds them up.
-- Every entry may have a `place` (city; swaps and deals also `place2`, for `cur2`). `byCity` splits what is in hand, never the book quantity, and must add up to `inHand`. Toman is not split.
+- Every entry may have a `place` (city; swaps and deals also `place2`, for `cur2`). `byCity` splits what is in hand, never the book quantity, and must add up to `inHand`. The toman side of a trade has no city; toman receipts and moves may have one.
 - An expense is a move with `dir: 'expense'`; what it was for is its `note`, and `expenses()` groups by that. In toman it counts at average cost, else at today's rate, else its currency is in `unpriced`. One with `personal: true` is only counted, by day and month: it touches no box, capital or profit (the user asked for this).
 - Persian shows the Gregorian date beside the Solar Hijri one: use `both`, `dayBoth` and `monthName` for a date the user reads. Turkish shows Gregorian only.
+- Deleting always goes through `discard` (trash, one row per item, a shared `batch`) and comes back with `restore`; `tidy` drops rows after 30 days.
+- `counts` holds counted boxes (`real` against `book`, the in-hand quantity then). It changes no box; the optional correction is an ordinary move.
+- `history` gives each entry's change in each person's balance; the statement and the age of debts are built on it.
+- The PIN lock is this device's only and does not encrypt anything.
+- Another list of entries: `LISTS` in sync.js, `emptyState`/`readBackup`, and the id check in the database.
 - Escape all user text with `esc()`. The CSP forbids inline styles and scripts.
 - Local first: `commit()` writes this device's copy, marks changed entries as pending, and `Sync` sends them later. Never make saving wait for the network.
 - One row per entry, id `trades/n<n>` or `people/<Sync.idOf(name)>`, `data` null once deleted. The server numbers rows with `rev`; the last one to arrive wins.

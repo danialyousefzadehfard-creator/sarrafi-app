@@ -206,3 +206,11 @@ dialog .title h2 { font-size: 19px; }
 .spend .btn { flex: none; white-space: nowrap; }
 .with-edit { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px; }
 .with-edit .main > span { white-space: normal; }
+.ranges { display: grid; gap: 14px; } @media (min-width: 700px) { .ranges { grid-template-columns: 1fr 1fr; } }
+.statement td { vertical-align: top; } .statement td:nth-child(2) { white-space: normal; min-width: 170px; }
+.countrow { display: grid; grid-template-columns: minmax(0, 1fr) 118px; gap: 12px; align-items: end; } .countrow output { min-height: 44px; display: grid; align-items: center; font-weight: 650; font-size: 14px; }
+.countrow .good { color: var(--good); } .countrow .bad { color: var(--bad); } .countrow .warn { color: var(--warn); }
+.gold { border: 1px solid var(--line); border-radius: 13px; padding: 10px 14px; } .gold summary { cursor: pointer; font-weight: 600; font-size: 14px; } .gold > div, .gold > label { margin-top: 10px; }
+#lock { width: 100vw; height: 100vh; height: 100dvh; max-width: none; max-height: none; margin: 0; border: 0; border-radius: 0; padding: 24px; background: var(--bg); color: var(--ink); } #lock::backdrop { background: var(--bg); }
+#lock form { max-width: 340px; margin: 12vh auto 0; display: grid; gap: 14px; justify-items: stretch; text-align: center; } #lock img { justify-self: center; border-radius: 16px; } #lock .field { text-align: start; }
+.with-edit .main b { white-space: normal; }

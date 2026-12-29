@@ -11,7 +11,8 @@
     { id: 'TRY', name: 'لیر', sign: '₺' },
     { id: 'CNY', name: 'یوان', sign: '¥' },
     // unit: how an amount reads; label: the name where a bare number stands beside it.
-    { id: 'GOLD', name: 'طلا', sign: 'Au', unit: 'گرم طلا', label: 'طلا (گرم)' }
+    { id: 'GOLD', name: 'طلا', sign: 'Au', unit: 'گرم طلا', label: 'طلا (گرم)' },
+    { id: 'COIN', name: 'سکه', sign: '◉', label: 'سکه تمام' }
   ];
   const CUR_IDS = CURRENCIES.map(c => c.id), ALL_IDS = ['IRT'].concat(CUR_IDS);
   const DAY = 86400000;
@@ -22,7 +23,7 @@
   function emptyState() {
     const opening = { IRT: 0 }, rates = {};
     CUR_IDS.forEach(id => { opening[id] = { qty: 0, rate: 0 }; rates[id] = 0; });
-    return { v: 2, seq: 0, opening, rates, trades: [], receipts: [], moves: [], people: [] };
+    return { v: 2, seq: 0, opening, rates, trades: [], receipts: [], moves: [], people: [], counts: [], trash: [] };
   }
 
   /* ---------- text and numbers ---------- */
@@ -286,17 +287,56 @@
     return out;
   }
 
+  /* Every trade and receipt with what it changed in each person's balance, oldest first. The
+     change is worked out by customers() itself, so it always agrees with the balances. */
+  function history(state, rows) {
+    return rows.map(x => ({ x, kind: 'trade' })).concat(state.receipts.map(x => ({ x, kind: 'receipt' }))).sort((a, b) => inOrder(a.x, b.x)).map(({ x, kind }) => {
+      const delta = {};
+      customers({ people: [], receipts: kind === 'receipt' ? [x] : [] }, kind === 'trade' ? [x] : []).forEach(p => {
+        const d = delta[p.key] = {};
+        ALL_IDS.forEach(id => { if (p.cur[id].balance) d[id] = p.cur[id].balance; });
+      });
+      return { kind, item: x, date: x.date, delta };
+    });
+  }
+  const debtsOf = (state, key) => { const p = state.people.find(x => nameKey(x.name) === key); return Object.assign({}, p && p.debts); };
+
+  // One customer's account from one day to another: what was open before, each entry, what is open after.
+  function statement(state, rows, key, from, to) {
+    const run = debtsOf(state, key), lines = [];
+    let open = Object.assign({}, run);
+    history(state, rows).filter(e => e.delta[key] && e.date <= to).forEach(e => {
+      const d = e.delta[key];
+      Object.keys(d).forEach(id => { run[id] = clean((run[id] || 0) + d[id]); });
+      if (e.date < from) open = Object.assign({}, run); else lines.push({ kind: e.kind, item: e.item, date: e.date, delta: d, after: Object.assign({}, run) });
+    });
+    return { open, lines, close: run };
+  }
+
+  // Since when each balance is open, by customer and currency. '' means since before this ledger.
+  function ages(state, rows) {
+    const out = new Map(), run = new Map();
+    state.people.forEach(p => { const k = nameKey(p.name), d = debtsOf(state, k); run.set(k, d); out.set(k, Object.fromEntries(Object.keys(d).map(id => [id, '']))); });
+    history(state, rows).forEach(e => Object.keys(e.delta).forEach(k => {
+      if (!run.has(k)) { run.set(k, {}); out.set(k, {}); }
+      const r = run.get(k), since = out.get(k);
+      Object.keys(e.delta[k]).forEach(id => { const was = r[id] || 0, now = r[id] = clean(was + e.delta[k][id]); if (!now) delete since[id]; else if (was * now <= 0) since[id] = e.date; });
+    }));
+    return out;
+  }
+
   /* What is in hand, split by city: only money that really moved, so each currency adds up to
-     inHand. An entry without a city goes under ''. Toman is not split: it is mostly in banks. */
+     inHand. An entry without a city goes under ''. The toman side of a trade goes there too: it is
+     mostly paid through a bank. Toman receipts and moves may have a city. */
   function byCity(state) {
     const cities = new Map();
     const put = (place, id, x) => {
-      if (id === 'IRT') return;
       const k = nameKey(place);
       if (!cities.has(k)) cities.set(k, { key: k, name: cleanName(place), cur: {} });
       const c = cities.get(k).cur;
       c[id] = clean((c[id] || 0) + x);
     };
+    if (state.opening.IRT) put('', 'IRT', state.opening.IRT);
     CUR_IDS.forEach(id => { if (state.opening[id].qty) put('', id, state.opening[id].qty); });
     state.trades.forEach(t => {
       const mine = t.settled || !nameKey(t.customer), f = t.dir === 'in' ? 1 : -1;
@@ -304,7 +344,7 @@
         if (mine) { put(t.place, t.cur, f * t.amount); put(t.place2, t.cur2, -f * t.amount2); }
         if (t.settled2 || !nameKey(t.partner)) { put(t.place, t.cur, -f * t.amount); put(t.place2, t.cur2, f * t.amount3); }
       } else if (mine && t.side === 'swap') { put(t.place, t.cur, -t.amount); put(t.place2, t.cur2, t.amount2); }
-      else if (mine) put(t.place, t.cur, t.side === 'buy' ? t.amount : -t.amount);
+      else if (mine) { const f2 = t.side === 'buy' ? 1 : -1; put(t.place, t.cur, f2 * t.amount); put('', 'IRT', -f2 * clean(t.amount * t.rate)); }
     });
     state.receipts.forEach(r => { if (nameKey(r.customer)) put(r.place, r.cur, r.dir === 'in' ? r.amount : -r.amount); });
     state.moves.filter(m => !m.personal).forEach(m => put(m.place, m.cur, m.dir === 'in' ? m.amount : -m.amount));
@@ -333,6 +373,9 @@
     c.rows.forEach(t => { if (t.gain && t.date >= from && t.date <= to) { const id = t.cur2; out[id] = clean((out[id] || 0) + t.gain); } });
     return out;
   }
+
+  // How far a counted box is from the ledger. Less than a hundredth is rounding, not money.
+  const near = x => { const d = clean(x.real - x.book); return Math.abs(d) < 0.01 ? 0 : d; };
 
   // Everything in toman, at today's rate where the user gave one, else at average cost.
   function capital(state, c) {
@@ -392,6 +435,22 @@
     read(data.trades, s.trades, x => x.side === 'swap' ? swapped(x) : x.side === 'deal' ? dealt(x) : Object.assign(party(x), { side: pick(x.side, ['buy', 'sell']), cur: pick(x.cur, CUR_IDS), rate: pos(x.rate), settled: x.settled === true, place: text(x.place, 40) }));
     read(data.receipts, s.receipts, x => Object.assign(party(x), { dir: pick(x.dir, ['in', 'out']), cur: pick(x.cur, ALL_IDS), place: text(x.place, 40) }));
     read(list(data.moves), s.moves, x => ({ dir: pick(x.dir, ['in', 'out', 'expense']), cur: pick(x.cur, ALL_IDS), place: text(x.place, 40), personal: x.dir === 'expense' && x.personal === true }));
+    // Counts of the boxes and the trash are numbered with the others.
+    const numbered = (from, to, make) => list(from).forEach(x => {
+      if (!x || typeof x !== 'object' || !Number.isInteger(x.n) || x.n <= 0 || used.has(x.n)) bad();
+      used.add(x.n); s.seq = Math.max(s.seq, x.n);
+      to.push(Object.assign({ n: x.n, date: date(x.date) }, make(x)));
+    });
+    const real = x => (typeof x === 'number' && isFinite(x) ? x : bad());
+    numbered(data.counts, s.counts, x => {
+      const items = {}, from = x.items && typeof x.items === 'object' ? x.items : bad();
+      ALL_IDS.forEach(id => { if (from[id]) items[id] = { real: num(from[id].real), book: real(from[id].book) }; });
+      return { note: text(x.note, 200), city: x.city === true, place: text(x.place, 40), items };
+    });
+    numbered(data.trash, s.trash, x => {
+      const kind = pick(x.kind, GONE), l = kind === 'deals' ? 'trades' : kind;
+      return { batch: Number.isInteger(x.batch) ? x.batch : bad(), name: text(x.name, 80), kind, item: readBackup(Object.assign({ v: 2, trades: [], receipts: [] }, { [l]: [x.item] }))[l][0] };
+    });
     const keys = new Set();
     list(data.people).forEach(p => {
       if (!p || typeof p !== 'object') bad();
@@ -425,10 +484,33 @@
   }
   // Puts back only what was removed: other entries may have changed meanwhile.
   function restorePerson(state, gone) {
-    const back = (list, items, id) => { const ids = new Set(items.map(id)); state[list] = state[list].filter(x => !ids.has(id(x))).concat(items); };
-    back('people', gone.people, p => nameKey(p.name)); back('receipts', gone.receipts, r => r.n); back('trades', gone.trades.concat(gone.deals), t => t.n);
+    ['trades', 'receipts', 'moves', 'counts'].forEach(list => {
+      const items = (gone[list] || []).concat(list === 'trades' ? gone.deals || [] : []), ids = new Set(items.map(x => x.n));
+      state[list] = state[list].filter(x => !ids.has(x.n)).concat(items);
+    });
+    (gone.people || []).forEach(p => {
+      const now = state.people.find(x => nameKey(x.name) === nameKey(p.name));
+      // Made again meanwhile: the present details stay and the old debts add up.
+      if (!now) state.people.push(p); else ALL_IDS.forEach(id => { const x = clean(((now.debts || {})[id] || 0) + ((p.debts || {})[id] || 0)); now.debts = now.debts || {}; if (x) now.debts[id] = x; else delete now.debts[id]; });
+    });
     return state;
   }
+
+  /* The trash holds one row for each removed item, so that no row grows large. Those removed
+     together share a batch. After 30 days they are dropped by tidy(). */
+  const GONE = ['trades', 'receipts', 'moves', 'counts', 'people', 'deals'], KEEP = 30;
+  function discard(state, gone, name, n, on) {
+    const batch = n;
+    GONE.forEach(kind => (gone[kind] || []).forEach(item => { state.trash.push({ n, date: on, batch, name: cleanName(name), kind, item }); state.seq = Math.max(state.seq, n); n++; }));
+    return batch;
+  }
+  function restore(state, batch) {
+    const gone = {};
+    state.trash.filter(t => t.batch === batch).forEach(t => { (gone[t.kind] = gone[t.kind] || []).push(t.item); });
+    state.trash = state.trash.filter(t => t.batch !== batch);
+    return restorePerson(state, gone);
+  }
+  function tidy(state, now) { const from = addDays(now, -KEEP); state.trash = state.trash.filter(t => t.date >= from); return state; }
 
   // Saves a customer's details. A new name is carried into all their entries.
   function savePerson(state, oldName, person) {
@@ -475,5 +557,5 @@
   }
   const toCsv = table => '\ufeff' + table.map(r => r.map(csvCell).join(',')).join('\r\n');
 
-  root.Ledger = { CURRENCIES, CUR_IDS, ALL_IDS, CALENDARS, emptyState, toLatinDigits, parseNum, guessNumber, cleanName, nameKey, intlPhone, isIso, addDays, toJalali, fromJalali, today, inOrder, compute, customers, inHand, byCity, gains, expenses, capital, daily, readBackup, savePerson, removePerson, restorePerson, addPeople, setDebt, toCsv };
+  root.Ledger = { CURRENCIES, CUR_IDS, ALL_IDS, CALENDARS, emptyState, toLatinDigits, parseNum, guessNumber, cleanName, nameKey, intlPhone, isIso, addDays, toJalali, fromJalali, today, inOrder, compute, customers, inHand, byCity, gains, expenses, capital, daily, readBackup, savePerson, removePerson, discard, restore, tidy, history, statement, ages, near, addPeople, setDebt, toCsv };
 })(typeof window !== 'undefined' ? window : globalThis);

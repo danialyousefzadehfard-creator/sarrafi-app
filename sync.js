@@ -7,14 +7,14 @@
   const L = window.Ledger;
   const SERVER = { url: 'https://bprbleqtakmptfauaxhu.supabase.co', key: 'sb_publishable_GHysUmyw2wHoBRRG9ZX66g_ISAz58pk' };
   const P = 'sarrafi-ledger:', DATA = P + 'data', META = P + 'sync', SESSION = P + 'session';
-  const LISTS = ['trades', 'receipts', 'moves'], BATCH = 200, PAGE = 1000;
+  const LISTS = ['trades', 'receipts', 'moves', 'counts', 'trash'], BATCH = 200, PAGE = 1000;
   let tell = () => {}, phase = 'idle', running = false, again = false, timer = 0;
 
   const get = key => JSON.parse(localStorage.getItem(key) || 'null');
   const put = (key, value) => localStorage.setItem(key, JSON.stringify(value));
   // uid: whose data this is ('' = no account). pending: path -> number of the change. cursor: last rev fetched.
   // v goes up when entries get a new field or currency: an older version left it out, so all is fetched again.
-  const V = 6;
+  const V = 7;
   const meta = () => { const m = get(META) || { uid: '', cursor: 0, count: 0, pending: {} }; if (m.v !== V) { m.v = V; m.cursor = 0; } return m; };
   const fail = code => Object.assign(new Error(code), { code });
 
