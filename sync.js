@@ -15,7 +15,7 @@
   // uid: whose data this is ('' = no account). pending: path -> number of the change. cursor: last rev fetched.
   // rates: rates have a row of their own since version 8; this device sends its own if the account has none.
   // v goes up when entries get a new field or currency: an older version left it out, so all is fetched again.
-  const V = 9;
+  const V = 10;
   const meta = () => { const m = get(META) || { uid: '', cursor: 0, count: 0, pending: {} }; if (m.v !== V) { if (m.uid && !(m.v >= 8)) m.rates = true; m.v = V; m.cursor = 0; } return m; };
   const fail = code => Object.assign(new Error(code), { code });
 
@@ -122,7 +122,7 @@
       const mine = m.owner ? { user_id: m.owner } : {};
       await rows('?on_conflict=user_id,id', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify(keys.map(id => Object.assign({ id, data: map.get(id) || null }, mine))) });
       const now = meta();
-      if (now.uid !== uid) return;
+      if (now.uid !== uid || now.owner !== m.owner) return;
       // Changed again while it was being sent: stays pending.
       keys.forEach(k => { if (now.pending[k] === m.pending[k]) delete now.pending[k]; });
       put(META, now);
@@ -132,8 +132,8 @@
   async function pull(uid) {
     let changed = false;
     for (;;) {
-      const list = await page(meta().cursor, '', meta().owner), m = meta();
-      if (m.uid !== uid) return changed;
+      const was = meta(), list = await page(was.cursor, '', was.owner), m = meta();
+      if (m.uid !== uid || m.owner !== was.owner) return changed; // joined someone's ledger meanwhile
       if (list.length) {
         const map = toMap(read());
         list.forEach(r => {

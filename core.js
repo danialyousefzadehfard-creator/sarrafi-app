@@ -114,6 +114,18 @@
 
   /* ---------- calculations ---------- */
 
+  /* What a customer's file holds beside name, phone and note. banks: one account in a line.
+     limit: how much toman the customer may owe, 0 for no limit. docs: ids of pictures. */
+  const GROUPS = ['', 'vip', 'partner', 'watch'];
+  function details(p) {
+    const s = (x, n) => String(x == null ? '' : x).slice(0, n);
+    return {
+      group: GROUPS.includes(p.group) ? p.group : '', phone2: s(p.phone2, 30), city: s(p.city, 40), address: s(p.address, 200), banks: s(p.banks, 1000),
+      limit: typeof p.limit === 'number' && isFinite(p.limit) && p.limit > 0 ? p.limit : 0,
+      docs: (Array.isArray(p.docs) ? p.docs : []).filter(x => typeof x === 'string' && /^[a-z0-9]{1,30}$/.test(x)).slice(0, 12)
+    };
+  }
+
   const OPENING = -1; // the lot of the opening balance
   const inOrder = (a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.n - b.n);
 
@@ -275,13 +287,13 @@
       if (!map.has(k)) {
         const cur = {};
         ALL_IDS.forEach(id => { cur[id] = box(); });
-        map.set(k, { key: k, name: cleanName(name), phone: '', note: '', due: '', dueText: '', profit: 0, count: 0, last: '', cur });
+        map.set(k, Object.assign({ key: k, name: cleanName(name), phone: '', note: '', due: '', dueText: '', profit: 0, count: 0, first: '', last: '', cur }, details({})));
       }
       return map.get(k);
     };
     const add = (o, f, x) => { o[f] = clean(o[f] + x); };
-    const seen = (c, date) => { c.count++; if (date > c.last) c.last = date; };
-    state.people.forEach(p => { Object.assign(get(p.name), { phone: p.phone, note: p.note, due: p.due, dueText: p.dueText }); ALL_IDS.forEach(id => { get(p.name).cur[id].old = (p.debts && p.debts[id]) || 0; }); });
+    const seen = (c, date) => { c.count++; if (date > c.last) c.last = date; if (!c.first || date < c.first) c.first = date; };
+    state.people.forEach(p => { Object.assign(get(p.name), { phone: p.phone, note: p.note, due: p.due, dueText: p.dueText }, details(p)); ALL_IDS.forEach(id => { get(p.name).cur[id].old = (p.debts && p.debts[id]) || 0; }); });
     // One side of a deal: this person hands me what "gives" says and takes the other.
     const side = (t, name, gives, amount2, settled) => {
       const c = get(name), [a, b] = gives ? ['bought', 'sold'] : ['sold', 'bought'], [ap, bp] = gives ? ['received', 'paid'] : ['paid', 'received'];
@@ -362,6 +374,65 @@
       if (e.date < from) open = Object.assign({}, run); else lines.push({ kind: e.kind, item: e.item, date: e.date, delta: d, after: Object.assign({}, run) });
     });
     return { open, lines, close: run };
+  }
+
+  /* A customer's account in one currency, first in first out: a payment closes the oldest debt.
+     Gives the open balance split by age, and how long their debts to me took to be paid.
+     list: [date, change]. A date of '' is from before this ledger. */
+  const AGES = [7, 30, 90];
+  function aging(list, now) {
+    const queue = [], days = (a, b) => Math.max(0, Math.round((Date.parse(b) - Date.parse(a)) / 864e5));
+    let paid = 0, waited = 0;
+    list.forEach(([date, change]) => {
+      let d = change;
+      while (d && queue.length && queue[0].left * d < 0) {
+        const q = queue[0], part = Math.min(Math.abs(q.left), Math.abs(d));
+        if (q.left > 0 && q.date) { paid += part; waited += part * days(q.date, date); }
+        q.left = clean(q.left + Math.sign(d) * part); d = clean(d - Math.sign(d) * part);
+        if (!q.left) queue.shift();
+      }
+      if (d) queue.push({ date, left: d });
+    });
+    const parts = AGES.map(() => 0).concat(0, 0); // up to 7, 30 and 90 days, older, before this ledger
+    queue.forEach(q => { const at = q.date ? AGES.findIndex(a => days(q.date, now) <= a) : 4, i = at < 0 ? 3 : at; parts[i] = clean(parts[i] + q.left); });
+    return { parts, balance: clean(queue.reduce((a, q) => a + q.left, 0)), paid, waited };
+  }
+
+  // A balance in every currency as toman: at today's rate, else at cost. missing: those with neither.
+  function worth(state, c, balances) {
+    const missing = [];
+    const total = ALL_IDS.reduce((a, id) => { const x = balances[id] || 0, r = id === 'IRT' ? 1 : state.rates[id] || c.cash[id].avg; if (x && !r) missing.push(id); return a + x * (r || 0); }, 0);
+    return { total: clean(total), missing };
+  }
+
+  /* All there is to know about one customer. events: each trade and receipt with the balances
+     after it. trade[id]: amounts bought from and sold to them with their toman, and the profit.
+     profit: what was made on what was sold to them. supplied: what was made, from anyone, on
+     what was bought from them. */
+  function profile(state, c, key, now) {
+    const mine = x => nameKey(x.customer) === key || nameKey(x.partner) === key, rows = c.rows.filter(mine);
+    const p = statement(Object.assign({}, state, { receipts: state.receipts.filter(mine) }), rows, key, '0000', '9999');
+    const out = { events: p.lines, balances: p.close, trade: {}, turnover: 0, profit: 0, supplied: 0, trades: rows.length, receipts: 0, aging: {}, days: null };
+    const of = id => out.trade[id] = out.trade[id] || { bought: 0, paid: 0, sold: 0, got: 0, profit: 0 }, plus = (o, f, x) => { o[f] = clean(o[f] + x); };
+    out.receipts = p.lines.length - rows.length;
+    rows.forEach(t => {
+      plus(out, 'turnover', t.total || (t.side === 'deal' ? worth(state, c, { [t.cur2]: t.amount2 }).total : 0));
+      if (nameKey(t.customer) === key && t.profit) { plus(out, 'profit', t.profit); plus(of(t.side === 'deal' ? t.cur2 : t.cur), 'profit', t.profit); }
+      if (t.side === 'buy') { plus(of(t.cur), 'bought', t.amount); plus(of(t.cur), 'paid', t.total); }
+      if (t.side === 'sell') { plus(of(t.cur), 'sold', t.amount); plus(of(t.cur), 'got', t.total); }
+    });
+    const from = new Set(rows.filter(t => t.side === 'buy').map(t => t.n));
+    c.rows.forEach(t => { if (t.side === 'sell' && t.profit !== null) (t.from || []).forEach(l => { if (from.has(l.n)) plus(out, 'supplied', l.qty * (t.rate - l.rate)); }); });
+    let paid = 0, waited = 0;
+    ALL_IDS.forEach(id => {
+      const list = p.lines.filter(l => l.delta[id]).map(l => [l.date, l.delta[id]]);
+      if (p.open[id]) list.unshift(['', p.open[id]]);
+      if (!list.length) return;
+      const a = out.aging[id] = aging(list, now), rate = worth(state, c, { [id]: 1 }).total;
+      paid += a.paid * rate; waited += a.waited * rate;
+    });
+    if (paid) out.days = waited / paid;
+    return out;
   }
 
   // Since when each balance is open, by customer and currency. '' means since before this ledger.
@@ -515,7 +586,7 @@
       // debts: what was open before this ledger, by currency. Positive: the customer owes the user.
       const debts = {}, d = p.debts || {};
       ALL_IDS.forEach(id => { if (d[id] !== undefined && (typeof d[id] !== 'number' || !isFinite(d[id]))) bad(); if (d[id]) debts[id] = d[id]; });
-      s.people.push({ name, phone: text(p.phone, 30), note: text(p.note, 500), due: p.due ? date(p.due) : '', dueText: text(p.dueText, 200), debts });
+      s.people.push(Object.assign({ name, phone: text(p.phone, 30), note: text(p.note, 500), due: p.due ? date(p.due) : '', dueText: text(p.dueText, 200), debts }, details(p)));
     });
     return s;
   }
@@ -572,7 +643,9 @@
     const from = nameKey(oldName), to = nameKey(person.name), debts = {};
     // Two customers made into one: their old debts add up.
     state.people.filter(p => [from, to].includes(nameKey(p.name))).forEach(p => ALL_IDS.forEach(id => { const x = clean((debts[id] || 0) + ((p.debts && p.debts[id]) || 0)); if (x) debts[id] = x; else delete debts[id]; }));
-    person.debts = debts;
+    const was = state.people.filter(p => [from, to].includes(nameKey(p.name))).sort((a, b) => (nameKey(b.name) === from) - (nameKey(a.name) === from));
+    // What the form does not have stays; with two made into one, the pictures of both.
+    person = Object.assign({}, details(was[0] || {}), person, { debts, docs: person.docs || [...new Set([].concat(...was.map(p => p.docs || [])))].slice(0, 12) });
     state.people = state.people.filter(p => nameKey(p.name) !== from && nameKey(p.name) !== to);
     state.people.push(person);
     if (from) state.trades.concat(state.receipts).forEach(x => { ['customer', 'partner'].forEach(f => { if (x[f] && nameKey(x[f]) === from) x[f] = person.name; }); });
@@ -612,5 +685,5 @@
   }
   const toCsv = table => '\ufeff' + table.map(r => r.map(csvCell).join(',')).join('\r\n');
 
-  root.Ledger = { CURRENCIES, CUR_IDS, ALL_IDS, CALENDARS, emptyState, toLatinDigits, parseNum, guessNumber, cleanName, nameKey, intlPhone, isIso, addDays, toJalali, fromJalali, today, inOrder, compute, lotsFor, OPENING, customers, inHand, byCity, gains, expenses, capital, daily, readBackup, savePerson, removePerson, discard, restore, tidy, history, statement, ages, near, addPeople, setDebt, toCsv };
+  root.Ledger = { CURRENCIES, CUR_IDS, ALL_IDS, CALENDARS, emptyState, toLatinDigits, parseNum, guessNumber, cleanName, nameKey, intlPhone, isIso, addDays, toJalali, fromJalali, today, inOrder, compute, lotsFor, OPENING, customers, inHand, byCity, gains, expenses, capital, daily, readBackup, savePerson, removePerson, discard, restore, tidy, history, statement, ages, AGES, GROUPS, aging, worth, profile, near, addPeople, setDebt, toCsv };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -1,0 +1,69 @@
+<!DOCTYPE html><meta charset="utf-8"><iframe id="f" width="375" height="800"></iframe><script src="/core.js"></script><script>
+/* A big invented ledger: 150 customers, 5000 entries over a year. Every figure of every customer's
+   file is worked out a second time here by a bookkeeper that shares no code with the app, in whole
+   units, and the two must agree. Then every file is opened in the app itself. */
+if(location.hostname!=='localhost'){ document.body.textContent='Local only.'; throw new Error('local only'); }
+const out=[]; let bad=0; const L=Ledger, P='sarrafi-ledger:', wait=ms=>new Promise(r=>setTimeout(r,ms)), PEOPLE=150, ENTRIES=5000;
+const eq=(n,a,b)=>{const x=JSON.stringify(a),y=JSON.stringify(b),ok=x===y; if(!ok)bad++; out.push((ok?'ok   ':'FAIL ')+n+(ok?'':` got ${x} want ${y}`).slice(0,600));};
+let seed=20261229; const R=k=>{seed=(seed*48271)%2147483647; return seed%k;}, one=l=>l[R(l.length)];
+const IDS=['USD','USDT','EUR','AED','TRY','CNY','GOLD','COIN'], ALL=['IRT',...IDS], RATE={USD:289000,USDT:296000,EUR:311000,AED:79000,TRY:5650,CNY:43600,GOLD:25000000,COIN:253000000};
+const today=L.today(), day=n=>{const d=new Date(today+'T00:00:00Z'); d.setUTCDate(d.getUTCDate()-n); return d.toISOString().slice(0,10);};
+const NAMES=Array.from({length:PEOPLE},(_,i)=>i%10===7?`Örnek Müşteri ${i+1}`:i%10===8?`O'Neil & <b>Co</b> ${i+1}`:i%10===9?`مشتری/شعبه ${i+1} ٪`:`مشتری نمونه ${i+1}`);
+const messy=n=>{const k=R(6); return k===0?n.replace(/ /g,'  '):k===1?` ${n} `:k===2?n.toUpperCase():n;};
+function make(){
+ const s=L.emptyState(); s.auto=false; s.opening.IRT=5e10; IDS.forEach(id=>{s.opening[id]={qty:id==='GOLD'?500:id==='COIN'?40:20000,rate:RATE[id]}; if(id!=='CNY')s.rates[id]=RATE[id];});
+ NAMES.forEach((name,i)=>{ if(i%3===0)return; const debts={}; if(i%4===0)debts[one(ALL)]=(R(2)?1:-1)*(100+R(900)); s.people.push({name,phone:i%2?'0912'+String(1000000+i):'',note:i%5?'':'یادداشت',due:i%17?'':day(R(5)-2),dueText:'',debts,group:one(['','','vip','partner','watch']),phone2:'',city:one(['تبریز','استانبول','']),address:'',banks:i%6?'':'IR00 0000 0000\nTRC20 example',limit:i%4?0:1e9*(1+R(5)),docs:[]}); });
+ let n=0; const dates=Array.from({length:ENTRIES},()=>day(R(365))).sort();
+ for(const date of dates){ n++; const cur=one(IDS), big=cur==='GOLD'?R(90)+1:cur==='COIN'?R(5)+1:(R(300)+1)*10, amount=R(4)?big:big+0.25, rate=Math.round(RATE[cur]*(0.97+R(60)/1000)), who=R(25)?messy(one(NAMES)):'', b={n,date,note:'',place:one(['','','تبریز','استانبول'])}, w=R(100), party={customer:who,ref:R(3)?'':String(1000+R(9000))};
+  if(w<30)s.trades.push({...b,...party,side:'buy',cur,amount,rate,settled:!R(4),lot:0}); else if(w<58)s.trades.push({...b,...party,side:'sell',cur,amount,rate,settled:!R(4),lot:R(5)?0:1+R(n)});
+  else if(w<64){const c2=one(IDS); s.trades.push({...b,...party,side:'swap',cur,amount,cur2:c2,amount2:c2===cur?amount-R(3)*0.5||1:Math.max(1,Math.round(amount*RATE[cur]/RATE[c2])),rate:R(2)?rate:0,settled:!R(4),place2:''});}
+  else if(w<70){const c2=one(IDS), base=Math.max(3,Math.round(amount*RATE[cur]/RATE[c2])); s.trades.push({...b,...party,side:'deal',dir:one(['in','out']),cur,amount,cur2:c2,amount2:base,amount3:base+R(5)-1,rate:0,partner:R(6)?messy(one(NAMES)):who,settled:!R(4),settled2:!R(4),place2:''});}
+  else if(w<95)s.receipts.push({...b,...party,customer:who||NAMES[0],dir:one(['in','out']),cur:R(2)?'IRT':cur,amount:R(2)?1e6*(1+R(400)):amount}); else s.moves.push({...b,dir:one(['in','out','expense']),cur:R(2)?'IRT':cur,amount:R(20)+1,personal:!R(3)}); }
+ s.moves.forEach(m=>{if(m.dir!=='expense')m.personal=false;}); s.seq=n; return L.readBackup(JSON.parse(JSON.stringify(s)));
+}
+/* The second bookkeeper. Amounts are whole millionths (BigInt), so nothing is ever rounded away. */
+const M=1000000n, big=x=>BigInt(Math.round(x*1e6)), key=x=>String(x||'').replace(/ي/g,'ی').replace(/ك/g,'ک').trim().split(/\s+/).join(' ').toLocaleLowerCase('en');
+function book(s){
+ const acc=new Map(), box={}, lots={}, last={}; let profit=0, expense=0; const who=k=>{if(!acc.has(k))acc.set(k,{bal:Object.fromEntries(ALL.map(c=>[c,0n])),profit:0,supplied:0,trades:0,receipts:0,hist:[]}); return acc.get(k);};
+ const owes=(k,c,x)=>{if(k){const a=who(k); a.bal[c]+=x; a.hist.push([c,x]);}};
+ ALL.forEach(c=>{const o=c==='IRT'?{qty:s.opening.IRT,rate:1}:s.opening[c]; box[c]=big(o.qty); lots[c]=o.qty?[{n:-1,q:big(o.qty),r:o.rate}]:[]; last[c]=o.rate;}); s.people.forEach(p=>{who(key(p.name)); Object.entries(p.debts).forEach(([c,x])=>owes(key(p.name),c,big(x)));});
+ const avg=c=>{if(c==='IRT')return 1; const q=lots[c].reduce((a,l)=>a+Number(l.q),0); return q>0?lots[c].reduce((a,l)=>a+Number(l.q)*l.r,0)/q:last[c];};
+ const put=(c,q,r,n)=>{ if(c==='IRT')return; const v=r||avg(c), short=box[c]<0n?-box[c]:0n; if(r)last[c]=r; if(q>short)lots[c].push({n,q:q-short,r:v}); };
+ const get=(c,q,from,first)=>{ if(c==='IRT')return {cost:Number(q)/1e6,used:[]}; const l=lots[c], order=l.map((_,i)=>i); if(from==='new')order.reverse(); if(first){const i=order.findIndex(j=>l[j].n===first); if(i>0)order.unshift(order.splice(i,1)[0]);} let cost=0; const used=[]; for(const i of order){const t=l[i].q<q?l[i].q:q; if(t>0n){cost+=Number(t)/1e6*l[i].r; used.push([l[i].n,Number(t)/1e6,l[i].r]); l[i].q-=t; q-=t;}} if(q>0n)cost+=Number(q)/1e6*last[c]; lots[c]=l.filter(x=>x.q>0n); return {cost,used}; };
+ const seller=new Map(s.trades.filter(t=>t.side==='buy').map(t=>[t.n,key(t.customer)]));
+ [...s.trades.map(x=>[x,'t']),...s.receipts.map(x=>[x,'r']),...s.moves.map(x=>[x,'m'])].sort((a,b)=>a[0].date<b[0].date?-1:a[0].date>b[0].date?1:a[0].n-b[0].n).forEach(([x,k])=>{ const q=big(x.amount), a=key(x.customer), b=key(x.partner);
+  if(k==='r'){ who(a).receipts++; owes(a,x.cur,x.dir==='in'?-q:q); return; }
+  if(k==='m'){ if(x.dir==='in'){put(x.cur,q,0,x.n); box[x.cur]+=q;} else if(!x.personal){const g=get(x.cur,q,'old'); if(x.dir==='expense')expense+=g.cost; box[x.cur]-=q;} return; }
+  [...new Set([a,b].filter(Boolean))].forEach(p=>who(p).trades++); const gain=(c,g)=>{let p; if(g<0n)p=-get(c,-g,'old').cost; else {p=Number(g)/1e6*avg(c); if(g)put(c,g,0,x.n);} box[c]+=g; return p;}; let p=0;
+  if(x.side==='deal'){ const s1=x.dir==='in'?-1n:1n, q2=big(x.amount2), q3=big(x.amount3); p=gain(x.cur2,(q3-q2)*(x.dir==='in'?1n:-1n)); if(a&&!x.settled){owes(a,x.cur,-s1*q);owes(a,x.cur2,s1*q2);} if(b&&!x.settled2){owes(b,x.cur,s1*q);owes(b,x.cur2,-s1*q3);} }
+  else if(x.side==='swap'){ const q2=big(x.amount2); if(x.cur===x.cur2)p=gain(x.cur,q2-q); else {const g=get(x.cur,q,'new'), worth=x.rate?x.amount*x.rate:g.cost; p=worth-g.cost; box[x.cur]-=q; put(x.cur2,q2,worth/x.amount2,x.n); box[x.cur2]+=q2;} if(!x.settled){owes(a,x.cur,-q);owes(a,x.cur2,q2);} }
+  else { const t=big(x.amount*x.rate), buy=x.side==='buy'; if(buy){put(x.cur,q,x.rate,x.n); box[x.cur]+=q; box.IRT-=t;} else {const g=get(x.cur,q,'new',x.lot); p=x.amount*x.rate-g.cost; g.used.forEach(([n,z,r])=>{const v=seller.get(n); if(v)who(v).supplied+=z*(x.rate-r);}); box[x.cur]-=q; box.IRT+=t;} if(!x.settled){owes(a,x.cur,buy?q:-q);owes(a,'IRT',buy?-t:t);} }
+  profit+=p; if(a)who(a).profit+=p; });
+ return {acc,box,lots,profit,expense}; }
+// Signs: an open trade is a promise. What a customer still has to hand over is plus, what is still to be handed to them is minus.
+const near=(a,b,t=1)=>Math.abs(a-b)<=t;
+(async()=>{ try{
+ const s=make(), t0=performance.now(), c=L.compute(s), people=L.customers(s,c.rows), ms=performance.now()-t0, B=book(s), wrong={balance:[],profit:[],supplied:[],count:[],running:[],aging:[],statement:[]};
+ eq('ledger size',[people.length>=PEOPLE,s.trades.length+s.receipts.length+s.moves.length],[true,ENTRIES]); eq('nobody is split in two by spacing or case',people.length,new Set(NAMES.map(key)).size);
+ ALL.forEach(id=>{const old=s.people.reduce((a,p)=>a+(p.debts[id]||0),0); if(!near(c.cash[id].qty-old,Number(B.box[id])/1e6,0.01))wrong.balance.push('box '+id);}); eq('profit of the whole ledger',near(c.profit,B.profit,50),true); eq('expenses',near(c.expense,B.expense,5),true);
+ let slow=0; people.forEach(x=>{ const b=B.acc.get(x.key), t1=performance.now(), p=L.profile(s,c,x.key,today); slow=Math.max(slow,performance.now()-t1); if(!b){wrong.count.push(x.key); return;}
+  ALL.forEach(id=>{const want=Number(b.bal[id])/1e6; if(!near(x.cur[id].balance,want,0.01))wrong.balance.push([x.key,id,x.cur[id].balance,want]); if(!near(p.balances[id]||0,want,0.01))wrong.running.push([x.key,id,p.balances[id],want]); if(!near(p.aging[id]?p.aging[id].parts.reduce((a,v)=>a+v,0):0,want,0.01))wrong.aging.push([x.key,id]);});
+  if(!near(p.profit,b.profit)||!near(x.profit,b.profit))wrong.profit.push([x.key,p.profit,x.profit,b.profit]); if(!near(p.supplied,b.supplied))wrong.supplied.push([x.key,p.supplied,b.supplied]); if(p.trades!==b.trades||p.receipts!==b.receipts||p.events.length!==b.trades+b.receipts)wrong.count.push([x.key,p.trades,b.trades,p.receipts,b.receipts]);
+  const mid=day(120), h=L.statement(s,c.rows,x.key,'0000',L.addDays(mid,-1)).close, k=L.statement(s,c.rows,x.key,mid,'9999'); if(x.count<60&&ALL.some(id=>!near(h[id]||0,k.open[id]||0,0.001)||!near(k.close[id]||0,x.cur[id].balance,0.01)))wrong.statement.push(x.key); });
+ for(const k of Object.keys(wrong))eq(`${people.length} customers: ${k}`,wrong[k].slice(0,3),[]);
+ const none=c.rows.filter(t=>!L.nameKey(t.customer)).reduce((a,t)=>a+(t.profit||0),0); eq('profits of all files make the total',near(people.reduce((a,x)=>a+x.profit,0)+none,c.profit,50),true);
+ { const hand=L.inHand(c,people), city=L.byCity(s); eq('in hand is the box less what is owed',ALL.filter(id=>!near(hand[id],c.cash[id].qty-people.reduce((a,x)=>a+x.cur[id].balance,0),0.01)||!near(city.reduce((a,z)=>a+(z.cur[id]||0),0),hand[id],0.01)),[]); }
+ out.push(`time: compute ${Math.round(ms)} ms, slowest file ${Math.round(slow)} ms`); eq('fast enough',[ms<400,slow<150],[true,true]);
+ // removing and bringing back, renaming, merging
+ { const z=JSON.parse(JSON.stringify(s)), before=JSON.stringify(L.compute(z).cash), w=people[5]; const batch=L.discard(z,L.removePerson(z,w.name),w.name,9e9,today); L.restore(z,batch); eq('a file removed and brought back changes nothing',[JSON.stringify(L.compute(L.readBackup(z)).cash)===before,JSON.stringify(L.customers(z,L.compute(z).rows).find(x=>x.key===w.key).cur)===JSON.stringify(w.cur)],[true,true]);
+  const a=people[10], b=people[11]; L.savePerson(z,a.name,{name:b.name,phone:'',note:'',due:'',dueText:''}); const m=L.customers(z,L.compute(z).rows).find(x=>x.key===b.key); eq('two made into one add up',ALL.filter(id=>!near(m.cur[id].balance,a.cur[id].balance+b.cur[id].balance,0.01)),[]); }
+ // in the app
+ localStorage.clear(); localStorage.setItem(P+'data',JSON.stringify(s)); const f=document.getElementById('f'), d=()=>f.contentDocument; let errs=0; f.src='/#/customers'; await new Promise(r=>f.onload=r); f.contentWindow.addEventListener('error',()=>errs++); await wait(200); f.contentWindow.scrollTo=()=>{};
+ const open=async h=>{const w=f.contentWindow; w.location.hash=h; for(let i=0;i<40;i++){await wait(1); if(decodeURIComponent(w.location.hash)===decodeURIComponent(h)&&shown!==d().querySelector('main').firstElementChild)break;} shown=d().querySelector('main').firstElementChild;}; let shown=null;
+ eq('every name has room',[...d().querySelectorAll('main .row .main')].filter(x=>x.getBoundingClientRect().width<150).length,0); eq('all customers are listed',d().querySelectorAll('main .row').length,people.length); { const t=performance.now(); await open('#/'); await open('#/customers'); const took=performance.now()-t; out.push(`time: home and list ${Math.round(took)} ms`); eq('pages open quickly',took<3000,true); }
+ const broken=[], wide=[], html=[], t2=performance.now(); let pages=0;
+ for(const [i,x] of people.entries())for(const part of ['','/tx','/money','/stats','/file']){ if(i>=30&&i%5!==['','/tx','/money','/stats','/file'].indexOf(part)&&part)continue; await open('#/c/'+encodeURIComponent(x.key)+part); pages++; const m=d().querySelector('main'), h=m.querySelector('h1'), text=m.innerText; if(!h||h.textContent.trim()!==x.name.trim()||/NaN|undefined|Infinity|\[object/.test(text))broken.push(x.key+part); if(d().documentElement.scrollWidth>375)wide.push(x.key+part+' '+[...m.querySelectorAll('*')].filter(e=>{const r=e.getBoundingClientRect(); return (r.left<-1||r.right>376)&&!e.closest('.scroll, .ptabs');}).slice(0,2).map(e=>e.className+':'+e.textContent.slice(0,40)).join('|')); if(m.querySelector('h1 b'))html.push(x.key); }
+ out.push(`time: ${pages} pages ${Math.round(performance.now()-t2)} ms`); eq('every file opens and is whole',broken.slice(0,5),[]); eq('nothing is wider than a phone',wide.slice(0,5),[]); eq('names are never HTML',html,[]); eq('page errors',errs,0);
+ }catch(x){bad++;out.push('EXCEPTION '+x.stack);}
+ localStorage.clear(); await fetch('/__result',{method:'POST',body:`${bad?bad+' FAILED':'ALL PASSED'} (${out.length})\n`+out.join('\n')}); })();
+</script>

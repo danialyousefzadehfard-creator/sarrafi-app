@@ -12,7 +12,7 @@ Currency-exchange ledger with a small CRM. Persian (RTL) first, Turkish second. 
 | `i18n.js` | Turkish texts, keyed by the Persian text in `T('...')`. A missing one fails the tests |
 | `app.css` | design tokens at the top (light and dark), then components |
 | `sw.js` | offline cache |
-| `tests/` | `powershell -ExecutionPolicy Bypass -File tests/run.ps1` and, at the same time, the second half with `-Page more -Port 8768`. Failures only |
+| `tests/` | `powershell -ExecutionPolicy Bypass -File tests/run.ps1` and, at the same time, the second half with `-Page more -Port 8768`; then `-Page many -Port 8769` (150 customers, 5000 entries, checked by a second bookkeeper that shares no code with the app). Failures only |
 
 Work economically: grep for the function and read that part, not whole files.
 
@@ -38,6 +38,7 @@ Rules
 - Rates sit in their own row, `rates/main` (not under `settings/`: versions before 16 would read that as an empty opening balance). `auto` fills them hourly from the `rates` function and never replaces the user's own.
 - `photo` on an entry is the id of a JPEG kept outside the ledger: IndexedDB here, the private bucket `photos/<owner>/<id>.jpg` there. `commit()` drops a picture once nothing, the trash included, points to it. Backup files hold no pictures.
 - Staff: `members` ties an account to an owner. The database gives staff only the rows they wrote (`author`) and takes only trades, receipts and trash from them. `staff` in app.js only hides pages; it is not what protects the data. `by` is their name on the entry.
+- A customer's file is `FILE` in app.js (five tabs, `#/c/<key>/<tab>`) on top of `profile()` in core.js. `supplied` is profit made on what was bought from them: already in the total, never added to it. `aging()` is first in, first out. Fields of the file: `details()` in core.js; `docs` are picture ids like `photo`. The credit limit warns, never blocks.
 - The recovery code replaces email recovery (there is no mail server). The server keeps only its hash; it works once.
 - Server functions: `supabase functions deploy <name> --no-verify-jwt --use-api`.
 - The PIN lock is this device's only and does not encrypt anything.

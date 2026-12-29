@@ -76,7 +76,9 @@ main { padding: 20px 16px calc(110px + env(safe-area-inset-bottom)); max-width: 
 /* hero */
 .hero { background: var(--hero); color: var(--hero-ink); border-radius: 24px; padding: 22px; display: grid; gap: 18px; }
 .hero .label { color: var(--hero-muted); font-size: 13.5px; }
-.hero .big { font-size: clamp(30px, 8vw, 46px); font-weight: 750; line-height: 1.35; overflow-wrap: anywhere; }
+.hero > * { min-width: 0; }
+.hero .big .num { white-space: normal; }
+.hero .big { font-size: clamp(26px, 7.4vw, 46px); font-weight: 750; line-height: 1.35; overflow-wrap: anywhere; }
 .hero .big small { font-size: 15px; font-weight: 500; color: var(--hero-muted); }
 .hero dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin: 0; border-top: 1px solid rgba(255, 255, 255, .14); padding-top: 16px; }
 .hero dt { color: var(--hero-muted); font-size: 12.5px; } .hero dd { margin: 0; font-weight: 650; font-size: 16.5px; }
@@ -219,3 +221,24 @@ dialog .title h2 { font-size: 19px; }
 .code { background: var(--sunk); border: 1px dashed var(--line); border-radius: 13px; padding: 16px; text-align: center; font-size: 19px; font-weight: 700; letter-spacing: .06em; white-space: normal; overflow-wrap: anywhere; user-select: all; }
 .staff .nav a:is([data-tab=customers], [data-tab=boxes], [data-tab=expenses], [data-tab=reports]) { display: none !important; }
 @media (max-width: 899px) { .staff .nav a[data-tab=receipts] { display: grid !important; } }
+
+/* a customer's file */
+.filehead { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 12px 14px; margin-bottom: 14px; } .filehead .tools { grid-column: 1 / -1; display: flex; gap: 8px; } .filehead .tools .btn { flex: 1; white-space: nowrap; }
+@media (max-width: 699px) { .filehead .tools .btn { flex-direction: column; gap: 3px; padding: 8px 2px; font-size: 12.5px; } }
+.avatar.big { width: 58px; height: 58px; border-radius: 18px; font-size: 24px; } .filehead h1 { overflow-wrap: anywhere; }
+@media (min-width: 700px) { .filehead { grid-template-columns: auto minmax(0, 1fr) auto; } .filehead .tools { grid-column: auto; } }
+.quick { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; } .quick .btn { flex: 1 1 auto; }
+.badge { display: inline-block; border-radius: 7px; padding: 0 7px; font-size: 12px; font-weight: 650; background: var(--sunk); color: var(--muted); } .badge.vip { background: var(--brand-soft); color: var(--good); } .badge.watch { background: var(--bad-soft); color: var(--bad); } .badge.partner { background: var(--warn-soft); color: var(--warn); }
+.ptabs { display: flex; gap: 2px; overflow-x: auto; margin: 0 -16px 16px; padding: 0 16px; border-bottom: 1px solid var(--line); scrollbar-width: none; }
+.ptabs a { flex: 1 0 auto; text-align: center; text-decoration: none; font-weight: 600; font-size: 13.5px; color: var(--muted); padding: 11px 6px; white-space: nowrap; } .ptabs a[aria-current] { color: var(--ink); box-shadow: inset 0 -3px var(--brand); }
+@media (min-width: 900px) { .ptabs { margin: 0 0 18px; padding: 0; } .ptabs a { flex: 0 0 auto; padding-inline: 18px; font-size: 14px; } }
+.tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; } @media (min-width: 700px) { .tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.tile { padding: 14px; display: grid; gap: 3px; align-content: start; } .tile b { font-size: 18px; font-weight: 720; overflow-wrap: anywhere; } .tile .num { white-space: normal; }
+.meter { height: 8px; border-radius: 4px; background: rgba(255, 255, 255, .16); margin-top: 8px; overflow: hidden; } .meter i { display: block; height: 100%; border-radius: 4px; background: #45c793; } .meter.over i { background: #ff8f84; }
+.notice.danger { background: var(--bad-soft); color: var(--bad); }
+.row .main > span.after { white-space: normal; }
+.txsum { margin-bottom: 14px; display: flex; gap: 14px; align-items: center; justify-content: space-between; flex-wrap: wrap; } .txsum dl { display: flex; gap: 8px 22px; flex-wrap: wrap; margin: 0; } .txsum dt, .facts dt { font-size: 12.5px; color: var(--muted); } .txsum dd, .facts dd { margin: 0; font-weight: 650; overflow-wrap: anywhere; }
+.facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 14px; margin: 0; } .note { margin-top: 14px; background: var(--sunk); border-radius: 13px; padding: 12px 14px; }
+.docs { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 10px; } .docs .thumb { height: 110px; } .docs .thumb img { width: 100%; height: 100%; object-fit: cover; } .docs .gone { opacity: .5; } .full { width: 100%; border-radius: 13px; } .full:not([src]) { display: none; }
+/* on a phone what is owed goes under the name, or large sums would leave no room for it */
+@media (max-width: 560px) { .with-edit .row { grid-template-columns: auto minmax(0, 1fr); } .with-edit .side { grid-column: 2; justify-items: start; } }
