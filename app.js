@@ -1,7 +1,7 @@
 (function () {
   'use strict';
   const L = window.Ledger, S = window.Sync;
-  const P = 'sarrafi-ledger:', THEME = P + 'theme', BACKUP = P + 'last-backup', LANG = P + 'lang', LOCK = P + 'lock', UNIT = P + 'unit', FINE = P + 'audit-fine', QUICK = P + 'quick-cur', RATES_AT = P + 'rates-at';
+  const P = 'sarrafi-ledger:', THEME = P + 'theme', BACKUP = P + 'last-backup', LANG = P + 'lang', LOCK = P + 'lock', UNIT = P + 'unit', FINE = P + 'audit-fine', QUICK = P + 'quick-cur', PARITY = P + 'parity', RATES_AT = P + 'rates-at';
   const $ = s => document.querySelector(s);
   const view = $('#view'), dialog = $('#dialog'), toastBox = $('#toast');
   const CUR = Object.fromEntries([{ id: 'IRT', name: 'تومان', sign: 'ت' }].concat(L.CURRENCIES).map(c => [c.id, c]));
@@ -129,13 +129,15 @@
 
   const way = (a, b) => `${a} ${lang === 'tr' ? '→' : '←'} ${b}`;
   // Profit is never printed: a customer's page is also their statement.
-  const earned = t => staff ? '' : t.gain ? `<span class="no-print ${tone(t.gain)}">${T('سود')} ${money(t.gain, t.cur2)}</span>` : t.profit === null ? `<span class="bad no-print">${T('نرخ اولیه؟')}</span>` : t.profit ? `<span class="no-print ${tone(t.profit)}">${T('سود')} ${num(whole(t.profit))}</span>` : '';
+  const earned = t => staff ? '' : t.fx && t.side === 'swap' ? `<span class="no-print">${t.fx.buy ? T('فروشش مانده') : T('خریدش مانده')}</span>` : t.gain ? `<span class="no-print ${tone(t.gain)}">${T('سود')} ${money(t.gain, t.cur2)}</span>` : t.profit === null ? `<span class="bad no-print">${T('نرخ اولیه؟')}</span>` : t.profit ? `<span class="no-print ${tone(t.profit)}">${T('سود')} ${num(whole(t.profit))}</span>` : '';
   const route = t => (t.place || t.place2 ? way(esc(t.place || '…'), esc(t.place2 || '…')) + ' · ' : '');
-  const swapRow = t => row('trade', t, 'swap', T('تبدیل'), T('{0} دادم', money(t.amount, t.cur)), route(t) + esc(t.customer || T('بدون نام')), money(t.amount2, t.cur2), earned(t) || `<span>${T('گرفتم')}</span>`);
+  // A rate between two currencies, with every digit it was written with.
+  const parityText = (t, mine) => (!t.fx ? '' : mine ? ` · ${T('ریت')} <span class="num">${exact(mine === 'buy' ? t.fx.buy : t.fx.sell)}</span>` : ` · ${T('ریت')} ${[t.fx.buy ? `${T('خرید')} <span class="num">${exact(t.fx.buy)}</span>` : '', t.fx.sell ? `${T('فروش')} <span class="num">${exact(t.fx.sell)}</span>` : ''].filter(Boolean).join(' · ')}`);
+  const swapRow = t => row('trade', t, 'swap', t.fx ? T('ریت') : T('تبدیل'), T('{0} دادم', money(t.amount, t.cur)), route(t) + esc(t.customer || T('بدون نام')) + parityText(t), money(t.amount2, t.cur2), earned(t) || `<span>${T('گرفتم')}</span>`);
   // On the partner's page a deal shows the partner's amount and direction.
   function dealRow(t, key) {
     const other = !!key && key === L.nameKey(t.partner) && key !== L.nameKey(t.customer), [me, them] = other ? [t.partner, t.customer] : [t.customer, t.partner];
-    return row('trade', t, 'swap', T('تبدیل'), T((t.dir === 'in') !== other ? '{0} گرفتم' : '{0} دادم', money(t.amount, t.cur)), route(t) + esc(me || T('بدون نام')) + (them ? `<span class="no-print"> · ${esc(them)}</span>` : ''), money(other ? t.amount3 : t.amount2, t.cur2), earned(t));
+    return row('trade', t, 'swap', t.fx ? T('ریت') : T('تبدیل'), T((t.dir === 'in') !== other ? '{0} گرفتم' : '{0} دادم', money(t.amount, t.cur)), route(t) + esc(me || T('بدون نام')) + (them ? `<span class="no-print"> · ${esc(them)}</span>` : '') + (t.fx ? `</span><span>${parityText(t, key ? (other ? 'sell' : 'buy') : '').slice(3)}` : ''), money(other ? t.amount3 : t.amount2, t.cur2), earned(t));
   }
   // Under a sale: which purchase it came out of.
   const bought = t => (staff || t.side !== 'sell' || t.profit === null || !t.from ? '' : `</span><span class="no-print">${t.from.map(l => `${T('از خرید {0}', lotName(l.n))} ${num(l.say || l.rate)}`).slice(0, 2).join(lang === 'tr' ? ', ' : '، ')}${t.from.length > 2 ? ' …' : ''}`);
@@ -395,7 +397,7 @@
   const MATCH = () => ({ title: T('خرید و فروش با سود'), head: [T('خریدم از'), T('نرخ خرید'), T('فروختم به'), T('نرخ فروش'), T('مقدار'), T('سود (تومان)')], widths: [23, 13, 23, 13, 19, 17] });
   const matchCells = x => [[sellerOf(x)].concat(x.bought && x.bought !== x.date ? date(x.bought) : []), [x.paid ? fmt(x.paid) : '—'], [nameOr(x.buyer)], [fmt(x.sold)], [plainMoney(x.qty, x.cur)], [x.profit === null ? T('نرخ اولیه؟') : fmt(whole(x.profit))]];
   const buySection = buys => ({ title: T('خریدها'), head: [T('خریدم از'), T('مقدار'), T('نرخ'), T('مبلغ (تومان)'), T('هنوز نفروخته‌ام')], widths: [26, 20, 14, 22, 20], rows: buys.map(t => [[nameOr(t.customer)], [plainMoney(t.amount, t.cur)], [fmt(t.rate)], [fmt(whole(t.total))], [leftOf(t) ? plainMoney(leftOf(t), t.cur) : '—']]) });
-  const swapText = t => (t.side === 'deal' ? T('{0} در برابر {1} با مشتری و {2} با همکار', plainMoney(t.amount, t.cur), plainMoney(t.amount2, t.cur2), plainMoney(t.amount3, t.cur2)) : T('{0} دادم، {1} گرفتم', plainMoney(t.amount, t.cur), plainMoney(t.amount2, t.cur2)));
+  const swapText = t => (t.fx && t.side === 'deal' ? T('{0}: خرید با ریت {1}، فروش با ریت {2}', plainMoney(t.amount, t.cur), exact(t.fx.buy), exact(t.fx.sell)) : t.side === 'deal' ? T('{0} در برابر {1} با مشتری و {2} با همکار', plainMoney(t.amount, t.cur), plainMoney(t.amount2, t.cur2), plainMoney(t.amount3, t.cur2)) : T('{0} دادم، {1} گرفتم', plainMoney(t.amount, t.cur), plainMoney(t.amount2, t.cur2)));
   const swapSection = swaps => ({ title: T('تبدیل‌ها'), head: [T('شرح'), T('طرف حساب'), T('سود ارزی'), T('سود (تومان)')], widths: [42, 26, 17, 17], rows: swaps.map(t => [[swapText(t)], [[t.customer, t.partner].filter(Boolean).join(' · ') || T('بدون نام')], [t.gain ? plainMoney(t.gain, t.cur2) : '—'], [t.profit ? fmt(whole(t.profit)) : '—']]) });
   const spentSection = spent => ({ title: T('خرج کار'), head: [T('بابت'), T('مبلغ'), T('به تومان')], widths: [50, 25, 25], rows: spent.map(m => [[m.note || T('بدون توضیح')], [plainMoney(m.amount, m.cur)], [fmt(whole(m.cost))]]) });
   const reportFoot = days => [`${T('سود معاملات')}: ${plainMoney(addUp(days, 'profit'), 'IRT')}`, `${T('خرج کار')}: ${plainMoney(addUp(days, 'expense'), 'IRT')}`, `${T('سود خالص')}: ${plainMoney(addUp(days, 'net'), 'IRT')}`];
@@ -490,7 +492,7 @@
 
     trades() {
       const rows = newest(L.compute(state).rows).filter(t => (!filters.side || t.side === filters.side || (filters.side === 'due' && t.due && !t.done) || (filters.side === 'swap' && t.side === 'deal')) && (!filters.cur || t.cur === filters.cur || t.cur2 === filters.cur) && matches(t));
-      return head(T('معاملات'), quickButton('') + btn('new', T('تبدیل ارز'), { attrs: 'data-kind="swap"' }) + btn('new', T('معامله تازه'), { cls: 'primary', icon: 'plus' })) + filterBar([['', T('همه')], ['buy', T('خرید')], ['sell', T('فروش')], ['swap', T('تبدیل')], ['due', T('فردایی')]], false) + results(rows, tradeRow, T('معامله‌ای پیدا نشد.'));
+      return head(T('معاملات'), quickButton('') + btn('new', T('تبدیل ارز'), { attrs: 'data-kind="swap"' }) + (staff ? '' : btn('new', T('ریت'), { attrs: 'data-kind="swap" data-side="parity"' })) + btn('new', T('معامله تازه'), { cls: 'primary', icon: 'plus' })) + filterBar([['', T('همه')], ['buy', T('خرید')], ['sell', T('فروش')], ['swap', T('تبدیل')], ['due', T('فردایی')]], false) + results(rows, tradeRow, T('معامله‌ای پیدا نشد.'));
     },
 
     receipts() {
@@ -977,10 +979,11 @@
 
   /* Two kinds in one tab: a deal between a customer and a partner, and a plain swap with one side. */
   function openSwap(item, preset) {
+    if ((item && item.fx) || (!item && preset && preset.side === 'parity')) { openParity(item, preset); return; }
     const x = item || Object.assign({ date: L.today(), side: staff ? 'swap' : 'deal', dir: 'in', customer: '' }, staff || (preset && preset.side === 'swap') ? { cur: 'USDT', cur2: 'TRY' } : { cur: 'USD', cur2: 'USDT' }, preset), deal = x.side === 'deal';
     const pick = (title, name, v, list) => `<label class="field"><span>${title}</span><select name="${name}">${options(list || L.CUR_IDS.map(id => [id, label(id)]), v)}</select></label>`;
     const names = 'list="names" maxlength="80"';
-    show(`<form novalidate data-kind="swap" data-side="${x.side}" data-n="${item ? item.n : ''}" data-new="${item ? '' : newN()}">${titleBar(item ? T('ویرایش {0}', T('تبدیل')) : T('ثبت تازه'))}${item ? '' : seg('kind', Object.entries(kinds()), 'swap', 'tabs') + (staff ? '' : seg('mode', [['deal', T('با مشتری و همکار')], ['swap', T('فقط یک طرف')]], x.side))}
+    show(`<form novalidate data-kind="swap" data-side="${x.side}" data-n="${item ? item.n : ''}" data-new="${item ? '' : newN()}">${titleBar(item ? T('ویرایش {0}', T('تبدیل')) : T('ثبت تازه'))}${item ? '' : seg('kind', Object.entries(kinds()), 'swap', 'tabs') + (staff ? '' : seg('mode', MODES(), x.side))}
       ${deal ? `${seg('dir', [['in', T('از مشتری می‌گیرم')], ['out', T('به مشتری می‌دهم')]], x.dir)}
       <div class="pair">${field(T('مقدار'), 'amount', exact(x.amount), N)}${pick(T('ارز'), 'cur', x.cur)}</div>
       <div class="pair">${pick(T('در برابر'), 'cur2', x.cur2)}${pick(T('عددها را چطور می‌نویسم'), 'by', 'total', [['total', T('مبلغ کل')], ['rate', T('نرخ هر واحد')]])}</div>
@@ -1000,6 +1003,76 @@
       <div class="actions"><button class="btn primary">${T('ذخیره')}</button>${item ? btn('delete', T('حذف'), { cls: 'danger', attrs: `data-kind="trade" data-n="${item.n}"` }) : ''}</div></form>`);
     previewSwap();
     if (!item) dialog.querySelector('[name=amount]').focus();
+  }
+
+  const MODES = () => [['parity', T('با ریت')], ['deal', T('مشتری و همکار')], ['swap', T('یک طرف')]];
+
+  /* ---------- buying and selling at a rate between two currencies ---------- */
+
+  function openParity(item, preset) {
+    const f = item && item.fx, was = (() => { try { return JSON.parse(pref(PARITY)) || {}; } catch (e) { return {}; } })(), ok = id => L.CUR_IDS.includes(id), deal = item && item.side === 'deal', who = 'list="names" maxlength="80"';
+    const base = f ? f.base : ok(was.base) ? was.base : 'USD', quote = f ? (item.cur === f.base ? item.cur2 : item.cur) : ok(was.quote) && was.quote !== base ? was.quote : base === 'TRY' ? 'USD' : 'TRY', by = f ? f.by : was.by === 'quote' ? 'quote' : 'base';
+    const size = f && ((by === 'base') === (item.cur === base) ? item.amount : item.amount2), pick = (name, v) => `<select name="${name}">${options(L.CUR_IDS.map(id => [id, label(id)]), v)}</select>`;
+    const seller = item ? (deal || f.buy ? item.customer : '') : (preset || {}).customer, buyer = item ? (deal ? item.partner : f.buy ? '' : item.customer) : '';
+    show(`<form novalidate data-kind="parity" data-n="${item ? item.n : ''}" data-new="${item ? '' : newN()}">${titleBar(item ? T('ویرایش {0}', T('ریت')) : T('ثبت تازه'))}${item ? '' : seg('kind', Object.entries(kinds()), 'swap', 'tabs') + seg('mode', MODES(), 'parity')}
+      <div class="pair"><label class="field"><span>${T('ریتِ کدام ارز')}</span>${pick('base', base)}</label><label class="field"><span>${T('به کدام ارز')}</span>${pick('quote', quote)}</label></div>
+      ${seg('by', [['base', '<span data-say="base"></span>'], ['quote', '<span data-say="quote"></span>']], by)}
+      ${field('<span id="size-label"></span>', 'size', exact(size), N)}
+      <fieldset class="sale"><legend>${T('خرید')}</legend><div class="pair">${field(T('ریت خرید'), 'buy', f && f.buy ? exact(f.buy) : '', N)}${field(T('از چه کسی'), 'seller', seller, who)}</div>${check('settled', T('تسویه شد'), item && (deal || f.buy) && item.settled)}<output class="small" id="bought"></output></fieldset>
+      <fieldset class="sale"><legend>${T('فروش')}</legend><div class="pair">${field(T('ریت فروش'), 'sell', f && f.sell ? exact(f.sell) : '', N)}${field(T('به چه کسی'), 'buyer', buyer, who)}</div>${check('settled2', T('تسویه شد'), item && (deal ? item.settled2 : !f.buy && item.settled))}<output class="small" id="sold"></output></fieldset>
+      <div class="sum" id="sum"></div>
+      ${whenSeg('when', item)}<details class="more"${item && (item.ref || item.place || item.place2 || item.note || item.photo) ? ' open' : ''}><summary>${T('رسید، شهر، عکس، توضیح')}</summary><div class="pair">${city('<span id="city1"></span>', 'place', item && placeOf(item, base))}${city('<span id="city2"></span>', 'place2', item && placeOf(item, quote))}</div><div class="pair">${field(T('۴ رقم آخر رسید'), 'ref', digits((item && item.ref) || ''), 'class="n" inputmode="numeric" maxlength="4"')}${field(T('توضیح'), 'note', item && item.note, 'maxlength="200"')}</div>${photoField(item)}</details>${places()}
+      ${dateFields(item ? item.date : L.today(), T('تاریخ'))}<p class="error" role="alert"></p>
+      <div class="actions"><button class="btn primary">${T('ذخیره')}</button>${item ? btn('delete', T('حذف'), { cls: 'danger', attrs: `data-kind="trade" data-n="${item.n}"` }) : ''}</div></form>`);
+    previewParity();
+    if (!item) dialog.querySelector('[name=size]').focus();
+  }
+  // The city of one of the two currencies: place belongs to cur and place2 to cur2.
+  const placeOf = (t, id) => (t.cur === id ? t.place : t.place2) || '';
+
+  function readParity(form) {
+    const f = new FormData(form), get = n => (f.get(n).trim() ? L.parseNum(f.get(n), lang) : 0), [size, buy, sell] = ['size', 'buy', 'sell'].map(get), base = f.get('base'), quote = f.get('quote'), day = readDate(f);
+    const error = base === quote ? T('دو ارز باید فرق داشته باشند.') : !(size > 0) ? T('مقدار را با عدد بیشتر از صفر بنویسید.') : !(buy >= 0 && sell >= 0 && buy + sell > 0) ? T('ریت خرید یا ریت فروش را بنویسید.') : !day ? T('این ماه چنین روزی ندارد؛ تاریخ را درست کنید.') : '';
+    if (error) return { error, base, quote };
+    const item = L.parityTrade({ base, quote, by: f.get('by'), size, buy, sell, seller: L.cleanName(f.get('seller')), buyer: L.cleanName(f.get('buyer')) }), at = id => L.cleanName(f.get(id === base ? 'place' : 'place2'));
+    Object.assign(item, { date: day, note: f.get('note').trim(), ref: L.toLatinDigits(f.get('ref')).replace(/\D/g, '').slice(0, 4), place: at(item.cur), place2: at(item.cur2), settled: !!f.get(buy ? 'settled' : 'settled2') });
+    if (item.side === 'deal') item.settled2 = !!f.get('settled2');
+    const lack = laterThan(item, f, 'when'), whole = [item.amount, item.amount2].concat(item.side === 'deal' ? item.amount3 : []).every(v => v > 0);
+    return { error: whole ? lack : T('مقدار را با عدد بیشتر از صفر بنویسید.'), item: whole ? item : null, base, quote };
+  }
+  function previewParity() {
+    const form = dialog.querySelector('form'), { item, base, quote } = readParity(form), line = (name, value) => `<div><span class="muted">${name}</span><b>${value}</b></div>`, by = form.querySelector('[name=by]:checked').value, text = (q, s) => { $(q).innerHTML = s; };
+    paintWhen(form);
+    form.querySelector('[data-say=base]').textContent = T('مقدار به {0}', unit(base)); form.querySelector('[data-say=quote]').textContent = T('مقدار به {0}', unit(quote));
+    text('#size-label', `${T('مقدار')} (${unit(by === 'base' ? base : quote)})`); text('#city1', T('شهر {0} (اختیاری)', cur(base))); text('#city2', T('شهر {0} (اختیاری)', cur(quote)));
+    text('#bought', ''); text('#sold', '');
+    const one = `<p class="small muted">${T('ریت یعنی ۱ {0} چند {1} است.', cur(base), cur(quote))}</p>`;
+    if (!item) { text('#sum', one); return; }
+    const next = copy(), n = +form.dataset.n || +form.dataset.new, deal = item.side === 'deal';
+    next.trades = next.trades.filter(t => t.n !== n).concat(Object.assign({}, item, { n }));
+    const t = L.compute(next).rows.find(x => x.n === n), swapText2 = (a, x, b, y) => T('{0} گرفتم، {1} دادم', money(a, x), money(b, y));
+    // Bought: the base comes in and the quote goes out; sold: the other way round.
+    const half = other => { const b = item.cur === base ? item.amount : other, q = item.cur === base ? other : item.amount; return [b, q]; };
+    if (item.fx.buy) { const [b, q] = half(item.amount2); text('#bought', swapText2(b, base, q, quote)); }
+    if (item.fx.sell) { const [b, q] = half(deal ? item.amount3 : item.amount2); text('#sold', swapText2(q, quote, b, base)); }
+    if (!deal) { text('#sum', one + `<p class="small">${T(item.fx.buy ? 'فقط خرید ثبت می‌شود. وقتی فروختید، همین معامله را باز کنید و ریت فروش را بنویسید.' : 'فقط فروش ثبت می‌شود. وقتی خریدید، همین معامله را باز کنید و ریت خرید را بنویسید.')}</p>`); return; }
+    const rate = (item.fx.buy + item.fx.sell) / 2, twin = item.cur2 === quote ? t.gain / rate : t.gain * rate, back = item.cur2 === quote ? base : quote;
+    text('#sum', line(T('سود'), `${signed(t.gain)} ${unit(item.cur2)}`) + (t.gain ? line('', `<span class="muted">≈ ${money(Math.round(twin * 100) / 100, back)}</span>`) + (t.profit !== null ? line(T('سود به تومان'), `≈ ${money(t.profit)}`) : '') : '') + (item.fx.sell < item.fx.buy ? `<p class="notice">${T('ریت فروش از خرید کمتر است؛ این معامله ضرر دارد.')}</p>` : '') + one);
+  }
+  function saveParity(form) {
+    const { error, item, base, quote } = readParity(form), old = +form.dataset.n, n = old || +form.dataset.new, say = s => { form.querySelector('.error').textContent = s; };
+    say(error);
+    if (error) return;
+    if (picked === 'wait') { say(T('عکس هنوز آماده نشده؛ چند لحظه بعد دوباره بزنید.')); return; }
+    // Two rates of one deal lie close together, and so do those of one pair from day to day.
+    const past = newest(state.trades).find(t => t.fx && t.n !== n && t.fx.base === base && [t.cur, t.cur2].includes(quote)), { buy, sell } = item.fx, usual = buy && sell ? buy : past && (past.fx.buy || past.fx.sell), now = sell || buy, key = `${buy} ${sell}`;
+    if (usual && (now > usual * 1.2 || now < usual / 1.2) && form.dataset.odd !== key) { form.dataset.odd = key; say(T('ریت {0} با {1} خیلی فرق دارد. اگر درست است، دوباره ذخیره را بزنید.', exact(now), exact(usual))); return; }
+    const next = copy(), at = next.trades.findIndex(x => x.n === n);
+    if (old && at < 0) { say(T('این مورد دیگر وجود ندارد.')); return; }
+    extras(item, next.trades[at]); keepDone(item, next.trades[at]);
+    if (at >= 0) next.trades[at] = Object.assign(item, { n }); else { next.seq = n; next.trades.push(Object.assign(item, { n })); }
+    if (!commit(next)) return;
+    pref(PARITY, JSON.stringify({ base, quote, by: item.fx.by })); savePicture(item); dialog.close(); render(true); toast(T('ذخیره شد'));
   }
 
   function readDeal(form) {
@@ -1656,10 +1729,10 @@
   function describe(l, key) {
     const x = l.item, m = plainMoney, end = s => (s ? ' · ' + T('تسویه شده') : x.due && !x.done ? ' · ' + T('تحویل {0}', date(x.due)) : '');
     if (l.kind === 'receipt') return (x.dir === 'in' ? T('دریافت از شما: {0}', m(x.amount, x.cur)) : T('پرداخت به شما: {0}', m(x.amount, x.cur))) + (x.ref ? ' · ' + T('رسید {0}', digits(x.ref)) : '');
-    if (x.side === 'swap') return T('به شما {0}، از شما {1}', m(x.amount, x.cur), m(x.amount2, x.cur2)) + end(x.settled);
+    if (x.side === 'swap') return T('به شما {0}، از شما {1}', m(x.amount, x.cur), m(x.amount2, x.cur2)) + (x.fx ? ` · ${T('ریت')} ${exact(x.fx.buy || x.fx.sell)}` : '') + end(x.settled);
     if (x.side === 'deal') {
       const mine = L.nameKey(x.customer) === key, a = m(x.amount, x.cur), b = m(mine ? x.amount2 : x.amount3, x.cur2);
-      return ((x.dir === 'in') === mine ? T('به شما {0}، از شما {1}', b, a) : T('به شما {0}، از شما {1}', a, b)) + end(mine ? x.settled : x.settled2);
+      return ((x.dir === 'in') === mine ? T('به شما {0}، از شما {1}', b, a) : T('به شما {0}، از شما {1}', a, b)) + (x.fx ? ` · ${T('ریت')} ${exact(mine ? x.fx.buy : x.fx.sell)}` : '') + end(mine ? x.settled : x.settled2);
     }
     return `${x.side === 'buy' ? T('خرید از شما: {0}', m(x.amount, x.cur)) : T('فروش به شما: {0}', m(x.amount, x.cur))} × ${fmt(x.rate)}${end(x.settled)}`;
   }
@@ -1937,7 +2010,7 @@
     e.preventDefault();
     // Pressed twice: the first one has saved and closed the form, so the second must do nothing.
     if (dialog.contains(e.target) && !dialog.open) return;
-    const f = e.target, save = { person: savePerson, people: savePeople, rates: saveRates, old: saveOld, swap: saveSwap, pair: savePair, finish: saveFinish, lock: saveLock, unlock, 'unlock-password': unlockPassword, password: changePassword, join, recover, login: x => login(x, !!e.submitter && e.submitter.value === 'new') }[f.dataset.kind];
+    const f = e.target, save = { person: savePerson, people: savePeople, rates: saveRates, old: saveOld, swap: saveSwap, parity: saveParity, pair: savePair, finish: saveFinish, lock: saveLock, unlock, 'unlock-password': unlockPassword, password: changePassword, join, recover, login: x => login(x, !!e.submitter && e.submitter.value === 'new') }[f.dataset.kind];
     if (f.id === 'count') saveCount(f); else if (f.id === 'opening') saveOpening(f); else if (f.id === 'contact') saveContact(f); else if (f.id === 'close-books') closeBooks(f); else if (save) save(f); else if (f.dataset.kind) saveEntry(f);
   });
 
@@ -1994,7 +2067,8 @@
     else if (x.name === 'lang') { pref(LANG, x.value); setLang(x.value); render(true); }
     else if (x.name === 'hasDue') $('#due').hidden = !x.checked;
     else if (x.name === 'kind') { const name = dialog.querySelector('[name=customer]'), p = picked; openForm(x.value, null, name && name.value ? { customer: name.value } : {}); picked = p; paintPhoto(); }
-    else if (x.name === 'mode') { const p = picked; openSwap(null, { side: x.value, customer: dialog.querySelector('[name=customer]').value }); picked = p; paintPhoto(); }
+    else if (x.closest('form[data-kind=parity]') && x.name !== 'mode') previewParity();
+    else if (x.name === 'mode') { const p = picked; openSwap(null, { side: x.value, customer: (dialog.querySelector('[name=customer], [name=seller]') || { value: '' }).value }); picked = p; paintPhoto(); }
     else if (x.name === 'side' && (x.value === 'both') !== (x.form.dataset.kind === 'pair')) {
       const g = n => dialog.querySelector(`[name=${n}]`).value, preset = { side: x.value, cur: dialog.querySelector('[name=cur]:checked').value, amount: L.parseNum(g('amount'), lang) || 0, rate: L.parseNum(g('rate'), lang) || 0, customer: g('customer'), unit: dialog.querySelector('[name=unit]:checked').value };
       if (x.value === 'both') openPair(preset); else openForm('trade', null, preset);

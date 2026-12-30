@@ -607,6 +607,18 @@
     const dir = t.side === 'buy' ? 'in' : 'out';
     return [leg(t.customer, dir, t.cur, t.amount), leg(t.customer, back(dir), 'IRT', tomanOf(t))];
   }
+  /* A size bought and sold at two rates, as an entry of the ledger. The size stays the same on
+     both sides, and the gain is in the other currency: 2000 dollars bought at 51.5 and sold at 51.6
+     leave 200 lira; 100000 lira's worth leaves dollars. With one rate only it is a swap that may be
+     completed later. */
+  function parityTrade({ base, quote, by, size, buy, sell, seller, buyer }) {
+    const inBase = by === 'base', other = inBase ? quote : base, cur = inBase ? base : quote, fx = { base, by, buy, sell };
+    const at = rate => (inBase ? Math.round(size * rate * (other === 'GOLD' || other === 'COIN' ? 1000 : 100)) / (other === 'GOLD' || other === 'COIN' ? 1000 : 100) : amountFor(size, rate, other));
+    if (buy && sell) return { side: 'deal', dir: inBase ? 'in' : 'out', cur, amount: size, cur2: other, amount2: at(buy), amount3: at(sell), customer: seller, partner: buyer, rate: 0, fx };
+    const b = inBase ? size : at(buy || sell), q = inBase ? at(buy || sell) : size;
+    return Object.assign({ side: 'swap', rate: 0, customer: buy ? seller : buyer, fx }, buy ? { cur: quote, amount: q, cur2: base, amount2: b } : { cur: base, amount: b, cur2: quote, amount2: q });
+  }
+
   // Agreed but not yet delivered, the earliest first; and what a list of them brings in and takes.
   const pending = state => state.trades.filter(t => t.due && !t.done).sort((a, b) => (a.due < b.due ? -1 : a.due > b.due ? 1 : inOrder(a, b)));
   function flows(list) { const out = { in: {}, out: {} }; list.forEach(t => legs(t).forEach(l => { out[l.dir][l.cur] = clean((out[l.dir][l.cur] || 0) + l.amount); })); return out; }
@@ -617,7 +629,7 @@
     const out = [], hand = inHand(c, people), add = (level, kind, key, x) => out.push(Object.assign({ level, kind, key: kind + ':' + key }, x));
     ALL_IDS.forEach(id => { if (hand[id] < -0.005) add(1, 'negative', id, { cur: id, amount: hand[id] }); });
     c.rows.forEach(t => {
-      if (t.side === 'sell' && t.from.some(l => !l.n)) add(t.profit === null ? 1 : 2, 'short', t.n, { item: t, list: 'trade' }); else if (t.profit === null && ['sell', 'swap'].includes(t.side)) add(1, 'cost', t.n, { item: t, list: 'trade' });
+      if (t.side === 'sell' && t.from.some(l => !l.n)) add(t.profit === null ? 1 : 2, 'short', t.n, { item: t, list: 'trade' }); else if (t.profit === null && !t.fx && ['sell', 'swap'].includes(t.side)) add(1, 'cost', t.n, { item: t, list: 'trade' });
     });
     // A rate far from those just before and after it in the same currency is mostly a slip.
     CUR_IDS.forEach(id => {
@@ -709,7 +721,13 @@
     const dealt = x => Object.assign(swapped(Object.assign({}, x, { rate: 0 })), { side: 'deal', dir: pick(x.dir, ['in', 'out']), partner: cleanName(text(x.partner, 80)), amount3: pos(x.amount3), settled2: x.settled2 === true });
     // due: the day it is to be delivered and paid, when that is not at once. done: that has happened.
     const later = x => ({ due: isIso(x.due) ? x.due : '', done: isIso(x.due) && x.done === true });
-    read(data.trades, s.trades, x => Object.assign(x.side === 'swap' ? swapped(x) : x.side === 'deal' ? dealt(x) : Object.assign(party(x), { side: pick(x.side, ['buy', 'sell']), cur: pick(x.cur, CUR_IDS), rate: pos(x.rate), settled: x.settled === true, place: text(x.place, 40), lot: x.side === 'sell' && Number.isInteger(x.lot) && x.lot >= OPENING ? x.lot : 0, toman: typeof x.toman === 'number' && x.toman > 0 && Math.abs(x.toman - x.amount * x.rate) <= x.rate * 0.006 + 1 ? x.toman : 0 }), later(x)));
+    // fx: written as a rate between two currencies. One base is buy when bought and sell when sold,
+    // 0 for a side that has not happened; by says which of the two the size was written in.
+    const parity = x => {
+      const f = x.fx, ok = v => typeof v === 'number' && isFinite(v) && v >= 0;
+      return { fx: ['swap', 'deal'].includes(x.side) && f && typeof f === 'object' && x.cur !== x.cur2 && [x.cur, x.cur2].includes(f.base) && ok(f.buy) && ok(f.sell) && f.buy + f.sell > 0 ? { base: f.base, by: f.by === 'quote' ? 'quote' : 'base', buy: f.buy, sell: f.sell } : null };
+    };
+    read(data.trades, s.trades, x => Object.assign(x.side === 'swap' ? swapped(x) : x.side === 'deal' ? dealt(x) : Object.assign(party(x), { side: pick(x.side, ['buy', 'sell']), cur: pick(x.cur, CUR_IDS), rate: pos(x.rate), settled: x.settled === true, place: text(x.place, 40), lot: x.side === 'sell' && Number.isInteger(x.lot) && x.lot >= OPENING ? x.lot : 0, toman: typeof x.toman === 'number' && x.toman > 0 && Math.abs(x.toman - x.amount * x.rate) <= x.rate * 0.006 + 1 ? x.toman : 0 }), later(x), x.fx ? parity(x) : {}));
     read(data.receipts, s.receipts, x => Object.assign(party(x), { dir: pick(x.dir, ['in', 'out']), cur: pick(x.cur, ALL_IDS), place: text(x.place, 40), with: Number.isInteger(x.with) && x.with > 0 ? x.with : 0, twin: Number.isInteger(x.twin) && x.twin > 0 ? x.twin : 0 })); // with: the trade it was entered with. twin: the same money at the other customer
     read(list(data.moves), s.moves, x => ({ dir: pick(x.dir, ['in', 'out', 'expense']), cur: pick(x.cur, ALL_IDS), place: text(x.place, 40), personal: x.dir === 'expense' && x.personal === true }));
     // Counts of the boxes and the trash are numbered with the others.
@@ -836,5 +854,5 @@
   }
   const toCsv = table => '\ufeff' + table.map(r => r.map(csvCell).join(',')).join('\r\n');
 
-  root.Ledger = { CURRENCIES, CUR_IDS, ALL_IDS, CALENDARS, emptyState, toLatinDigits, parseNum, guessNumber, cleanName, nameKey, intlPhone, isIso, addDays, toJalali, fromJalali, today, inOrder, compute, lotsFor, OPENING, amountFor, tomanOf, customers, inHand, byCity, gains, expenses, capital, sheet, legs, pending, flows, audit, breaksClosed, daily, matched, readBackup, savePerson, removePerson, discard, restore, tidy, history, statement, ages, AGES, GROUPS, aging, worth, profile, near, addPeople, setDebt, toCsv };
+  root.Ledger = { CURRENCIES, CUR_IDS, ALL_IDS, CALENDARS, emptyState, toLatinDigits, parseNum, guessNumber, cleanName, nameKey, intlPhone, isIso, addDays, toJalali, fromJalali, today, inOrder, compute, lotsFor, OPENING, amountFor, tomanOf, customers, inHand, byCity, gains, expenses, capital, sheet, legs, parityTrade, pending, flows, audit, breaksClosed, daily, matched, readBackup, savePerson, removePerson, discard, restore, tidy, history, statement, ages, AGES, GROUPS, aging, worth, profile, near, addPeople, setDebt, toCsv };
 })(typeof window !== 'undefined' ? window : globalThis);
