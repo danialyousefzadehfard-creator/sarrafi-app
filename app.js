@@ -1528,7 +1528,10 @@
   }
   async function pdf(key) {
     const d = data(), x = d.people.find(p => p.key === key), s = account(d.c, key), ids = (o, f) => L.ALL_IDS.filter(id => o[id] * f > 0).map(id => plainMoney(Math.abs(o[id]), id));
-    const card = await cardPicture(), url = card ? URL.createObjectURL(card) : '';
+    const card = await cardPicture();
+    let url = card ? URL.createObjectURL(card) : '';
+    // One that cannot be drawn must not cost the statement its logo and numbers.
+    if (url && !(await new Promise(ok => { const i = new Image(); i.onload = () => ok(true); i.onerror = () => ok(false); i.src = url; }))) url = '';
     if (url) setTimeout(() => URL.revokeObjectURL(url), 60000);
     return savePdf({ picture: url || LETTERHEAD, contact: url ? [] : contactLines(), accent: '#0b1731', title: `${T('صورت‌حساب')} ${x.name}`, lines: [`${both(s.from)} – ${both(s.to)}`], head: HEAD(), widths: [20, 34, 18, 18, 26],
       rows: [[[''], [T('مانده قبلی')], [''], [''], owing(s.open)]].concat(s.lines.map(l => [[date(l.date), greg(l.date)].filter(Boolean), [describe(l, key)], ids(l.delta, 1).concat(''), ids(l.delta, -1).concat(''), owing(l.after)].map(c => (c.length > 1 ? c.filter(Boolean) : c)))),
