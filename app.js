@@ -145,8 +145,11 @@
     const p = t.side === 'buy' ? `<span>${T('تومان')}</span>` : staff ? '' : t.profit === null ? `<span class="bad no-print">${T('نرخ اولیه؟')}</span>` : `<span class="no-print ${tone(t.profit)}">${T('سود')} ${num(whole(t.profit))}</span>`;
     return row('trade', t, t.side, t.side === 'buy' ? T('خرید') : T('فروش'), money(t.amount, t.cur), `${T('نرخ')} ${num(t.rate)} · ${esc(t.customer || T('بدون نام'))}${t.place ? ' · ' + esc(t.place) : ''}${bought(t)}${soldOf(t)}`, num(whole(t.total)), p);
   }
+  // The other half of money that went straight from one customer to another; null when it has none.
+  const twinOf = r => (r && r.twin && state.receipts.find(x => x.n === r.twin && x.twin === r.n)) || null;
   function receiptRow(r) {
-    const sub = [r.ref ? T('رسید {0}', digits(esc(r.ref))) : T('بدون شماره رسید')].concat(r.place ? esc(r.place) : [], r.note ? esc(r.note) : []).join(' · ');
+    const mate = twinOf(r);
+    const sub = [r.ref ? T('رسید {0}', digits(esc(r.ref))) : T('بدون شماره رسید')].concat(r.place ? esc(r.place) : [], r.note ? esc(r.note) : []).join(' · ') + (mate ? `</span><span class="no-print">${T(r.dir === 'in' ? 'پرداخت شد به {0}' : 'دریافت شد از {0}', esc(mate.customer))}` : '');
     return row('receipt', r, r.dir, r.dir === 'in' ? T('دریافت') : T('پرداخت'), esc(r.customer), sub, num(r.amount), `<span>${unit(r.cur)}</span>`);
   }
   const MOVES = { in: 'واریز', out: 'برداشت', expense: 'هزینه' };
@@ -1210,6 +1213,7 @@
       ${item ? '' : seg('kind', Object.entries(NAMES), kind, 'tabs')}${top}${seg('cur', curs, x.cur, 'grid')}
       ${kind === 'trade' ? `${unitSeg(item ? (item.toman ? 'toman' : 'cur') : preset && preset.amount && !preset.unit ? 'cur' : preset && preset.unit)}<div class="pair">${field('<span class="unit"></span>', 'amount', exact(x.toman || x.amount), N)}${field(T('نرخ (تومان)'), 'rate', exact(x.rate), N)}</div>${staff ? '' : `<label class="field" id="lots" data-lot="${x.lot || 0}" hidden><span>${T('از کدام خرید')}</span><select name="lot"></select></label>`}<div class="sum" id="sum"></div>` : field(T('مبلغ'), 'amount', exact(x.amount), N)}${goldHelp()}
       ${kind === 'move' ? '' : field(kind === 'trade' ? T('مشتری (اختیاری)') : T('مشتری'), 'customer', x.customer, 'list="names" maxlength="80"')}
+      ${kind === 'receipt' ? `${field('<span id="twin-label"></span>', 'customer2', (twinOf(item) || {}).customer, 'list="names" maxlength="80"')}<output class="small muted" id="twin-says"></output>` : ''}
       <div id="where">${where}</div>
       ${kind === 'trade' ? seg('settled', [['', T('می‌ماند به حساب')], ['1', T('همان‌جا تسویه شد')]], x.settled ? '1' : '') : ''}
       ${kind === 'trade' && item ? salesOf(item) : ''}
@@ -1217,6 +1221,7 @@
       ${photoField(item)}${dateFields(x.date, T('تاریخ'))}<p class="error" role="alert"></p>
       <div class="actions"><button class="btn primary">${T('ذخیره')}</button>${item ? btn('delete', T('حذف'), { cls: 'danger', attrs: `data-kind="${kind}" data-n="${item.n}"` }) : ''}</div></form>`);
     if (kind === 'trade') preview();
+    if (kind === 'receipt') paintTwin();
     showWhere(); showGold();
     if (!item) dialog.querySelector('[name=amount]').focus();
   }
@@ -1283,6 +1288,20 @@
       `<div><span class="muted">${T('صندوق {0} بعد از ثبت', cur(item.cur))}</span><b>${num(left, left < 0 ? 'bad' : '')}</b></div>`);
   }
 
+  // Says, before it is saved, what the second name in a receipt will do.
+  function paintTwin() {
+    const says = $('#twin-says');
+    if (!says) return;
+    const f = new FormData(dialog.querySelector('form')), take = f.get('dir') === 'in', a = L.cleanName(f.get('customer')) || '…', b = L.cleanName(f.get('customer2'));
+    $('#twin-label').textContent = take ? T('این پول به چه کسی پرداخت شد؟ (اختیاری)') : T('این پول از چه کسی دریافت شد؟ (اختیاری)');
+    says.textContent = b ? T('دو فیش ثبت می‌شود: دریافت از «{0}» و پرداخت به «{1}».', take ? a : b, take ? b : a) : '';
+  }
+  /* The same money at the other customer: one receives what the other pays. Receipt number,
+     note, city and picture belong to both. */
+  function mirror(item, mate, name, n) {
+    return Object.assign({}, item, { n: mate ? mate.n : n, customer: name, dir: item.dir === 'in' ? 'out' : 'in', with: mate ? mate.with || 0 : 0, twin: item.n, by: mate ? mate.by || '' : item.by });
+  }
+
   function saveEntry(form) {
     const { error, item } = readForm(form), kind = form.dataset.kind, n = +form.dataset.n, say = s => { form.querySelector('.error').textContent = s; };
     say(error);
@@ -1290,6 +1309,9 @@
     if (picked === 'wait') { say(T('عکس هنوز آماده نشده؛ چند لحظه بعد دوباره بزنید.')); return; }
     const next = copy(), list = next[LISTS[kind]], at = list.findIndex(x => x.n === n);
     if (n && at < 0) { say(T('این مورد دیگر وجود ندارد.')); return; }
+    const was = kind === 'receipt' && at >= 0 ? Object.assign({}, list[at]) : null, mate = twinOf(was), other = kind === 'receipt' ? L.cleanName(form.elements.customer2.value) : '';
+    if (other && L.nameKey(other) === L.nameKey(item.customer)) { say(T('طرف دوم باید کس دیگری باشد.')); return; }
+    if (mate && !other) { say(T('این فیش با فیش «{0}» جفت است. برای جدا کردن، فیش او را حذف کنید.', mate.customer)); return; }
     // The same receipt entered twice is the usual cause of a wrong balance: warn once, then allow.
     const print = JSON.stringify([item.ref, item.amount, item.cur, item.dir]);
     if (kind === 'receipt' && item.ref && repeat !== print && list.some(x => x.n !== n && JSON.stringify([x.ref, x.amount, x.cur, x.dir]) === print)) {
@@ -1299,10 +1321,16 @@
     }
     extras(item, list[at]);
     if (staff && list[at] && item.side === 'sell') item.lot = list[at].lot || 0; // staff do not see purchases
+    if (was) Object.assign(item, { with: was.with || 0, twin: 0 });
     if (n) list[at] = Object.assign(item, { n }); else { next.seq = +form.dataset.new; list.push(Object.assign(item, { n: next.seq })); }
+    if (other) {
+      const half = mirror(item, mate, other, Math.max(newN(), next.seq + 1)), i = list.findIndex(x => x.n === half.n);
+      item.twin = half.n; next.seq = Math.max(next.seq, half.n);
+      if (i < 0) list.push(half); else list[i] = half;
+    }
     if (!commit(next)) return;
     savePicture(item);
-    dialog.close(); render(true); toast(T('ذخیره شد'));
+    dialog.close(); render(true); toast(other ? T(mate ? 'هر دو فیش عوض شد' : 'دو فیش ثبت شد') : T('ذخیره شد'));
   }
 
   function openPerson(key) {
@@ -1717,18 +1745,18 @@
     fill: b => { dialog.querySelector('[name=note]').value = b.textContent; if (b.dataset.personal !== undefined) dialog.querySelector(`[name=personal][value="${b.dataset.personal}"]`).checked = true; showWhere(); },
     close: () => dialog.close(),
     delete: b => {
-      const k = LISTS[b.dataset.kind], n = +b.dataset.n, tied = k === 'trades' ? state.receipts.filter(r => r.with === n) : [];
+      const k = LISTS[b.dataset.kind], n = +b.dataset.n, mate = k === 'receipts' ? twinOf(state.receipts.find(r => r.n === n)) : null, tied = k === 'trades' ? state.receipts.filter(r => r.with === n) : mate ? [mate] : [];
       const go = also => {
         const next = copy(), gone = { [k]: next[k].filter(x => x.n === n) };
         if (!gone[k].length) return;
         next[k] = next[k].filter(x => x.n !== n);
-        if (also) { gone.receipts = next.receipts.filter(r => r.with === n); next.receipts = next.receipts.filter(r => r.with !== n); }
+        if (also) { const ids = new Set(tied.map(r => r.n)); gone.receipts = (gone.receipts || []).concat(next.receipts.filter(r => ids.has(r.n))); next.receipts = next.receipts.filter(r => !ids.has(r.n)); }
         const batch = L.discard(next, gone, '', newN(), L.today());
         if (!commit(next)) return;
         dialog.close(); render(true); undo(batch);
       };
       if (!tied.length) { go(false); return; }
-      show(`<form>${titleBar(T('حذف معامله'))}<p>${T('این معامله {0} فیش دریافت و پرداخت هم دارد. آنها هم حذف شوند؟', fmt(tied.length))}</p><div class="actions wrap"><button type="button" class="btn danger" id="with-all">${T('معامله و فیش‌ها')}</button><button type="button" class="btn" id="only-trade">${T('فقط معامله')}</button></div></form>`);
+      show(`<form>${titleBar(mate ? T('حذف فیش') : T('حذف معامله'))}<p>${mate ? T('این فیش با فیش «{0}» جفت است. هر دو حذف شود؟', esc(mate.customer)) : T('این معامله {0} فیش دریافت و پرداخت هم دارد. آنها هم حذف شوند؟', fmt(tied.length))}</p><div class="actions wrap"><button type="button" class="btn danger" id="with-all">${mate ? T('هر دو فیش') : T('معامله و فیش‌ها')}</button><button type="button" class="btn" id="only-trade">${mate ? T('فقط همین فیش') : T('فقط معامله')}</button></div></form>`);
       $('#with-all').onclick = () => go(true); $('#only-trade').onclick = () => go(false);
     },
     'due-done': b => {
@@ -1831,7 +1859,7 @@
       if (x.value === 'both') openPair(preset); else openForm('trade', null, preset);
     } else if (x.closest('form[data-kind=pair]')) previewPair();
     else if (x.closest('form[data-kind=trade]')) preview();
-    else if (x.closest('form[data-kind=receipt], form[data-kind=move]')) showWhere();
+    else if (x.closest('form[data-kind=receipt], form[data-kind=move]')) { showWhere(); paintTwin(); }
     else if (x.closest('form[data-kind=swap]')) previewSwap();
   });
   document.addEventListener('change', e => { if (e.target.id === 'file' && e.target.files[0]) { restore(e.target.files[0]); e.target.value = ''; } else if (e.target.id === 'doc-file' && e.target.files[0]) { addDoc(e.target.files[0]); e.target.value = ''; } else if (e.target.id === 'shot-file' && e.target.files[0]) { pickShot(e.target.files[0]); e.target.value = ''; } else if (e.target.matches('.photo-file') && e.target.files[0]) { pickPhoto(e.target.files[0]); e.target.value = ''; } });
