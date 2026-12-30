@@ -95,7 +95,7 @@
   const icon = d => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
   const ICON = {
     plus: 'M12 5v14M5 12h14', close: 'M6 6l12 12M18 6 6 18', share: 'M12 15V4m-4 4 4-4 4 4M5 13v6h14v-6', print: 'M7 9V4h10v5M7 17H4v-8h16v8h-3M7 14h10v6H7z',
-    bolt: 'M13 3 5 14h6l-1 7 8-11h-6z', photo: 'M4 8h3l2-3h6l2 3h3v11H4zM12 16a3 3 0 1 0 0-6 3 3 0 0 0 0 6z', edit: 'M4 20h4L19 9l-4-4L4 16zM13 7l4 4', phone: 'M6 3h4l1.500 5-2.500 1.500a12 12 0 0 0 5.500 5.500L16 12.500l5 1.500v4a2 2 0 0 1-2 2A16 16 0 0 1 4 5a2 2 0 0 1 2-2z', chat: 'M4 20l1.500-4A8 8 0 1 1 8.500 19z', check: 'M5 12.500 10 17l9-10'
+    pin: 'M12 21c4-5 6.500-8 6.500-11.500a6.500 6.500 0 0 0-13 0C5.500 13 8 16 12 21zM12 11.500a2 2 0 1 0 0-4 2 2 0 0 0 0 4z', bolt: 'M13 3 5 14h6l-1 7 8-11h-6z', photo: 'M4 8h3l2-3h6l2 3h3v11H4zM12 16a3 3 0 1 0 0-6 3 3 0 0 0 0 6z', edit: 'M4 20h4L19 9l-4-4L4 16zM13 7l4 4', phone: 'M6 3h4l1.500 5-2.500 1.500a12 12 0 0 0 5.500 5.500L16 12.500l5 1.500v4a2 2 0 0 1-2 2A16 16 0 0 1 4 5a2 2 0 0 1 2-2z', chat: 'M4 20l1.500-4A8 8 0 1 1 8.500 19z', check: 'M5 12.500 10 17l9-10'
   };
 
   function toast(text, label, fn) {
@@ -480,7 +480,7 @@
       const range = (name, title) => `<form data-range="${name}">${dateFields(s[name], title)}</form>`;
       return head(`${T('صورت‌حساب')} · ${esc(x.name)}`, btn('pdf', T('ارسال PDF'), { cls: 'primary', icon: 'share', attrs: k }) + btn('share', T('متن کوتاه'), { attrs: k }) + btn('print', T('چاپ'), { icon: 'print' })) +
         `<div class="stack"><section class="card no-print"><div class="ranges">${range('from', T('از تاریخ'))}${range('to', T('تا تاریخ'))}</div></section>
-        <section class="card"><img class="letterhead" src="${LETTERHEAD}" width="1240" height="400" alt="DANIAL EXCHANGE · صرافی دانیال"><p class="muted small">${both(s.from)} – ${both(s.to)}</p><div class="scroll"><table class="statement"><thead><tr>${HEAD().map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>
+        <section class="card"><img class="letterhead" src="${LETTERHEAD}" width="1240" height="400" alt="DANIAL EXCHANGE · صرافی دانیال">${contactHtml()}<p class="muted small">${both(s.from)} – ${both(s.to)}</p><div class="scroll"><table class="statement"><thead><tr>${HEAD().map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>
         <tr><td></td><td>${T('مانده قبلی')}</td><td></td><td></td><td>${owing(s.open).map(esc).join('<br>')}</td></tr>
         ${s.lines.map(l => `<tr><td>${date(l.date)}${lang === 'tr' ? '' : `<br><span class="small muted">${greg(l.date)}</span>`}</td><td>${esc(describe(l, key))}</td><td>${cells(l.delta).filter(id => l.delta[id] > 0).map(id => plainMoney(l.delta[id], id)).join('<br>')}</td><td>${cells(l.delta).filter(id => l.delta[id] < 0).map(id => plainMoney(-l.delta[id], id)).join('<br>')}</td><td>${owing(l.after).map(esc).join('<br>')}</td></tr>`).join('')}</tbody></table></div>
         <p><b>${T('مانده نهایی')}:</b> ${owing(s.close).map(esc).join(' · ')}</p></section></div>`;
@@ -526,6 +526,7 @@
           <div class="actions tools wrap">${btn('backup', T('گرفتن پشتیبان'), { cls: 'primary' })}${btn('restore', T('برگرداندن پشتیبان'))}</div>
           <div class="actions tools wrap">${btn('csv', T('اکسل معاملات'), { attrs: 'data-list="trades"' })}${btn('csv', T('اکسل فیش‌ها'), { attrs: 'data-list="receipts"' })}${btn('csv', T('اکسل صندوق'), { attrs: 'data-list="moves"' })}</div>
           <input type="file" id="file" accept=".json,application/json" hidden></div></section>
+        <section class="card"><header><h2>${T('سربرگ صورت‌حساب')}</h2></header><form id="contact" class="stack" novalidate><p class="muted">${T('زیر لوگو در صورت‌حساب مشتری نوشته می‌شود. خانه خالی نمی‌آید.')}</p>${['phone', 'whatsapp', 'address'].map(n => field({ phone: T('تلفن'), whatsapp: T('واتساپ'), address: T('نشانی') }[n], n, (state.contact || {})[n], `dir="ltr" maxlength="${n === 'address' ? 100 : 40}"`)).join('')}<div><button class="btn primary">${T('ذخیره')}</button></div></form></section>
         <section class="card"><header><h2>${T('موجودی اول')}</h2></header><form id="opening" class="stack" novalidate>
           <p class="muted">${T('موجودی و نرخ خرید قبل از اولین معامله.')}</p>
           <label class="field"><span>${T('موجودی {0}', T('تومان'))}</span><input class="n" inputmode="decimal" name="IRT" value="${val(o.IRT)}"></label>
@@ -700,6 +701,7 @@
     if ($('#staff')) fillStaff();
     view.querySelectorAll('[data-top]').forEach(el => { el.style.top = el.dataset.top + '%'; if (el.dataset.height) el.style.height = el.dataset.height + '%'; });
     view.querySelectorAll('[data-width]').forEach(el => { el.style.width = el.dataset.width + '%'; });
+    if ($('.letterhead')) fillCard();
     if ($('.docs')) fillDocs();
     const part = $('.ptabs [aria-current]');
     if (part) part.scrollIntoView({ block: 'nearest', inline: 'center' });
@@ -1499,9 +1501,36 @@
   }
   // The logo on top of what customers get. The reports for the user go without it.
   const LETTERHEAD = 'icons/letterhead.png';
+  // The numbers and the address under it, as lines. They live in the account, not in this public code.
+  function contactLines() {
+    const o = state.contact || {}, sign = (icon, text) => (text ? [{ icon, text, path: ICON[icon] }] : []);
+    return [sign('phone', o.phone).concat(sign('chat', o.whatsapp)), sign('pin', o.address)].filter(l => l.length);
+  }
+  const contactHtml = () => { const l = contactLines(); return l.length ? `<div class="contact" dir="ltr">${l.map(i => `<div>${i.map(x => `<span><i class="${x.icon}">${icon(ICON[x.icon])}</i>${esc(x.text)}</span>`).join('')}</div>`).join('')}</div>` : ''; };
+  // The picture of the whole letterhead, or null while this device does not have it.
+  const cardPicture = async () => { const id = (state.contact || {}).card; try { return id ? await S.getPhoto(id) : null; } catch (e) { return null; } };
+  async function fillCard() {
+    const blob = await cardPicture(), img = $('.letterhead');
+    if (!blob || !img) return;
+    const url = URL.createObjectURL(blob);
+    img.onload = () => URL.revokeObjectURL(url);
+    img.removeAttribute('width'); img.removeAttribute('height'); img.src = url;
+    const text = $('.contact');
+    if (text) text.remove();
+  }
+  function saveContact(form) {
+    const f = new FormData(form), next = copy();
+    next.contact = Object.fromEntries(['phone', 'whatsapp', 'address'].map(n => [n, L.toLatinDigits(f.get(n)).trim()]));
+    // Other numbers than those in the picture: from now on they are written out.
+    const was = state.contact || {};
+    next.contact.card = ['phone', 'whatsapp', 'address'].every(n => next.contact[n] === (was[n] || '')) ? was.card || '' : '';
+    if (commit(next)) { delete form.dataset.dirty; toast(T('ذخیره شد')); if (stale) refresh(); }
+  }
   async function pdf(key) {
     const d = data(), x = d.people.find(p => p.key === key), s = account(d.c, key), ids = (o, f) => L.ALL_IDS.filter(id => o[id] * f > 0).map(id => plainMoney(Math.abs(o[id]), id));
-    return savePdf({ picture: LETTERHEAD, accent: '#0b1731', title: `${T('صورت‌حساب')} ${x.name}`, lines: [`${both(s.from)} – ${both(s.to)}`], head: HEAD(), widths: [20, 34, 18, 18, 26],
+    const card = await cardPicture(), url = card ? URL.createObjectURL(card) : '';
+    if (url) setTimeout(() => URL.revokeObjectURL(url), 60000);
+    return savePdf({ picture: url || LETTERHEAD, contact: url ? [] : contactLines(), accent: '#0b1731', title: `${T('صورت‌حساب')} ${x.name}`, lines: [`${both(s.from)} – ${both(s.to)}`], head: HEAD(), widths: [20, 34, 18, 18, 26],
       rows: [[[''], [T('مانده قبلی')], [''], [''], owing(s.open)]].concat(s.lines.map(l => [[date(l.date), greg(l.date)].filter(Boolean), [describe(l, key)], ids(l.delta, 1).concat(''), ids(l.delta, -1).concat(''), owing(l.after)].map(c => (c.length > 1 ? c.filter(Boolean) : c)))),
       foot: [`${T('مانده نهایی')}:`].concat(owing(s.close))
     }, `statement-${s.to}.pdf`);
@@ -1738,7 +1767,7 @@
     // Pressed twice: the first one has saved and closed the form, so the second must do nothing.
     if (dialog.contains(e.target) && !dialog.open) return;
     const f = e.target, save = { person: savePerson, people: savePeople, rates: saveRates, old: saveOld, swap: saveSwap, pair: savePair, lock: saveLock, unlock, 'unlock-password': unlockPassword, password: changePassword, join, recover, login: x => login(x, !!e.submitter && e.submitter.value === 'new') }[f.dataset.kind];
-    if (f.id === 'count') saveCount(f); else if (f.id === 'opening') saveOpening(f); else if (save) save(f); else if (f.dataset.kind) saveEntry(f);
+    if (f.id === 'count') saveCount(f); else if (f.id === 'opening') saveOpening(f); else if (f.id === 'contact') saveContact(f); else if (save) save(f); else if (f.dataset.kind) saveEntry(f);
   });
 
   /* Groups thousands while typing and keeps the caret beside the same digit.
@@ -1766,7 +1795,7 @@
   document.addEventListener('input', e => {
     const x = e.target;
     if (x.matches('input.n') && !/^ref/.test(x.name)) group(x, e);
-    const typing = x.closest('#opening, #count, form[data-kind=login]');
+    const typing = x.closest('#opening, #contact, #count, form[data-kind=login]');
     if (typing) typing.dataset.dirty = '1';
     if (x.matches('.date select')) {
       const box = x.closest('fieldset'), out = box.querySelector('.greg'), v = n => +box.querySelector(`[name=${n}]`).value;
@@ -1826,9 +1855,10 @@
   if (location.hash === '#/quick') { history.replaceState(null, '', '#/'); if (!staff) openPair(); }
   showLock();
   autoRates(); setInterval(autoRates, 60000);
+  cardPicture(); // so that it is here when a statement is made offline
   document.addEventListener('visibilitychange', autoRates);
   S.start(changed => {
-    if (changed) load();
+    if (changed) { load(); cardPicture(); }
     if (S.status().phase === 'removed') { if (dialog.open) dialog.close(); render(); toast(T('دسترسی شما به این دفتر قطع شده است.')); return; }
     const line = $('#sync');
     if (changed || (S.status().phase === 'signin' && !view.querySelector('form[data-kind=login]'))) refresh();

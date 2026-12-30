@@ -15,7 +15,7 @@
   // uid: whose data this is ('' = no account). pending: path -> number of the change. cursor: last rev fetched.
   // rates: rates have a row of their own since version 8; this device sends its own if the account has none.
   // v goes up when entries get a new field or currency: an older version left it out, so all is fetched again.
-  const V = 12;
+  const V = 13;
   const meta = () => { const m = get(META) || { uid: '', cursor: 0, count: 0, pending: {} }; if (m.v !== V) { if (m.uid && !(m.v >= 8)) m.rates = true; m.v = V; m.cursor = 0; } return m; };
   const fail = code => Object.assign(new Error(code), { code });
 
@@ -33,7 +33,7 @@
   const pathOf = (list, x) => list + '/' + (list === 'people' ? idOf(x.name) : 'n' + x.n);
   // Two rows, so that rates arriving by themselves never write over an opening balance. The second is
   // not under settings/, because versions before 8 would read it as an empty opening balance.
-  const SETTINGS = { 'settings/main': s => ({ opening: s.opening }), 'rates/main': s => ({ rates: s.rates, auto: s.auto }) };
+  const SETTINGS = { 'settings/main': s => ({ opening: s.opening, contact: s.contact }), 'rates/main': s => ({ rates: s.rates, auto: s.auto }) };
   const STAFF = /^(trades|receipts|trash)\//; // what the server takes from a member of staff
 
   function toMap(s) {
@@ -50,7 +50,7 @@
   function clean(path, data) {
     const list = path.split('/')[0], file = { v: 2, trades: [], receipts: [] };
     try {
-      if (SETTINGS[path]) return SETTINGS[path](L.readBackup(Object.assign(file, { opening: data.opening, rates: data.rates, auto: data.auto })));
+      if (SETTINGS[path]) return SETTINGS[path](L.readBackup(Object.assign(file, { opening: data.opening, contact: data.contact, rates: data.rates, auto: data.auto })));
       const x = L.readBackup(Object.assign(file, { [list]: [data] }))[list][0];
       return pathOf(list, x) === path ? x : null;
     } catch (e) { return null; }

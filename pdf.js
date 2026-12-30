@@ -8,7 +8,7 @@
      [{ title, head: [text], widths: [share], rows }]. A row is a list of cells, each a list of
      texts, or { band: text } for a heading across the table. Pages are given to done(canvas) one
      by one and share a canvas, because a phone cannot hold many of them. picture is drawn across the
-     top of the first page; accent colours the lines. */
+     top of the first page with contact, [[{ icon, text }]], in lines under it; accent colours the lines. */
   async function draw(doc, count, done, picture) {
     const edge = doc.rtl ? W - M : M, room = W - 2 * M, canvas = document.createElement('canvas');
     canvas.width = W; canvas.height = H;
@@ -33,8 +33,27 @@
       return out.concat(line);
     };
     const line = color => { c.fillStyle = color; c.fillRect(M, y, room, 2); };
+    // Numbers read from left to right in every language. Each has a small round sign before it.
+    const contact = lines => {
+      const S = 44, top = y, h = lines.length * 66 + 34;
+      c.strokeStyle = '#aab2c0'; c.lineWidth = 2; c.strokeRect(M + 1, top + 10, room - 2, h - 10);
+      c.save(); c.direction = 'ltr'; c.textAlign = 'left'; y = top + 68;
+      lines.forEach(items => {
+        const gap = 70;
+        let size = 34, wide;
+        do { c.font = `700 ${size}px ${FONT}`; wide = items.map(i => S + 14 + c.measureText(i.text).width); size -= 2; } while (size > 14 && wide.reduce((a, b) => a + b, gap * (items.length - 1)) > room - 60);
+        let x = (W - wide.reduce((a, b) => a + b, 0) - gap * (items.length - 1)) / 2;
+        items.forEach((i, k) => {
+          c.fillStyle = { phone: '#0b1731', chat: '#1faa53', pin: '#c0392b' }[i.icon]; c.beginPath(); c.arc(x + S / 2, y - 12, S / 2, 0, 7); c.fill();
+          c.save(); c.translate(x + S / 2 - 13, y - 25); c.scale(26 / 24, 26 / 24); c.strokeStyle = '#fff'; c.lineWidth = 2.4; c.lineJoin = c.lineCap = 'round'; c.stroke(new Path2D(i.path)); c.restore();
+          text(i.text, x + S + 14, size + 2, 700, '#0b1731'); x += wide[k] + gap;
+        });
+        y += 66;
+      });
+      c.restore(); y = top + h;
+    };
     await page();
-    if (picture) { const h = room * picture.height / picture.width; c.imageSmoothingQuality = 'high'; c.drawImage(picture, M, M - 20, room, h); y = M - 20 + h + 80; }
+    if (picture) { const h = room * picture.height / picture.width; c.imageSmoothingQuality = 'high'; c.drawImage(picture, M, M - 20, room, h); y = M - 20 + h; if (doc.contact && doc.contact.length) contact(doc.contact); y += 80; }
     text(doc.title, edge, 42, 700); y += 50;
     doc.lines.forEach(s => { text(s, edge, 25, 400, '#5b6b65'); y += 38; });
     y += 26;

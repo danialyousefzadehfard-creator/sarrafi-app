@@ -23,7 +23,7 @@
   function emptyState() {
     const opening = { IRT: 0 }, rates = {};
     CUR_IDS.forEach(id => { opening[id] = { qty: 0, rate: 0 }; rates[id] = 0; });
-    return { v: 2, seq: 0, opening, rates, trades: [], receipts: [], moves: [], people: [], counts: [], trash: [], auto: true };
+    return { v: 2, seq: 0, opening, rates, trades: [], receipts: [], moves: [], people: [], counts: [], trash: [], auto: true, contact: { phone: '', whatsapp: '', address: '', card: '' } };
   }
 
   /* ---------- text and numbers ---------- */
@@ -555,7 +555,10 @@
     const pick = (x, list) => (list.includes(x) ? x : bad());
     const text = (x, n) => String(x == null ? '' : x).slice(0, n);
     const list = x => (x === undefined ? [] : Array.isArray(x) ? x : bad());
-    const s = emptyState(), o = data.opening || {}, r = data.rates || {};
+    const s = emptyState(), o = data.opening || {}, r = data.rates || {}, own = data.contact || {};
+    // On what customers get. card: the id of a picture with the logo, the numbers and the address in
+    // one, kept like the photos; without it the texts are written under the logo.
+    s.contact = { phone: text(own.phone, 40), whatsapp: text(own.whatsapp, 40), address: text(own.address, 100), card: /^[a-z0-9]{1,30}$/.test(own.card || '') ? own.card : '' };
     s.opening.IRT = typeof o.IRT === 'number' && isFinite(o.IRT) ? o.IRT : 0;
     CUR_IDS.forEach(id => {
       if (o[id]) s.opening[id] = { qty: num(o[id].qty), rate: num(o[id].rate) };
