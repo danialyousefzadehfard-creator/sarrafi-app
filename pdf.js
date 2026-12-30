@@ -7,11 +7,13 @@
   /* doc: { rtl, title, lines: [text], page(i, n), foot: [text] } and either one table or sections:
      [{ title, head: [text], widths: [share], rows }]. A row is a list of cells, each a list of
      texts, or { band: text } for a heading across the table. Pages are given to done(canvas) one
-     by one and share a canvas, because a phone cannot hold many of them. */
-  async function draw(doc, count, done) {
+     by one and share a canvas, because a phone cannot hold many of them. picture is drawn across the
+     top of the first page; accent colours the lines. */
+  async function draw(doc, count, done, picture) {
     const edge = doc.rtl ? W - M : M, room = W - 2 * M, canvas = document.createElement('canvas');
     canvas.width = W; canvas.height = H;
     const c = canvas.getContext('2d');
+    const accent = doc.accent || '#0d6e4f';
     let y = 0, pages = 0;
     const text = (s, x, size, weight, color) => { c.font = `${weight || 400} ${size}px ${FONT}`; c.fillStyle = color || '#14211d'; c.fillText(s, x, y); };
     const finish = async () => { const at = y; y = H - 50; text(doc.page(pages, count), edge, 20, 400, '#5b6b65'); y = at; await done(canvas); };
@@ -32,6 +34,7 @@
     };
     const line = color => { c.fillStyle = color; c.fillRect(M, y, room, 2); };
     await page();
+    if (picture) { const h = room * picture.height / picture.width; c.imageSmoothingQuality = 'high'; c.drawImage(picture, M, M - 20, room, h); y = M - 20 + h + 80; }
     text(doc.title, edge, 42, 700); y += 50;
     doc.lines.forEach(s => { text(s, edge, 25, 400, '#5b6b65'); y += 38; });
     y += 26;
@@ -39,9 +42,9 @@
       const total = part.widths.reduce((a, b) => a + b, 0), cols = [];
       let at = 0;
       part.widths.forEach(w => { cols.push({ x: doc.rtl ? edge - at : edge + at, w: w / total * room - 16 }); at += w / total * room; });
-      const head = () => { part.head.forEach((h, i) => text(h, cols[i].x, 23, 700, '#5b6b65')); y += 18; line('#0d6e4f'); y += 38; };
+      const head = () => { part.head.forEach((h, i) => text(h, cols[i].x, 23, 700, '#5b6b65')); y += 18; line(accent); y += 38; };
       // A heading is never left alone at the foot of a page.
-      if (doc.sections) { if (y > H - M - 260) await page(); text(part.title, edge, 30, 700, '#0d6e4f'); y += 48; }
+      if (doc.sections) { if (y > H - M - 260) await page(); text(part.title, edge, 30, 700, accent); y += 48; }
       head();
       for (const row of part.rows) {
         if (row.band) {
@@ -86,10 +89,12 @@
   async function make(doc) {
     // The font must be ready before anything is drawn with it.
     await Promise.all([400, 700].map(w => document.fonts.load(`${w} 24px Vazirmatn`, 'آ')));
-    const images = [];
+    // Without its picture a document is still worth having.
+    const load = src => new Promise(ok => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => ok(null); i.src = src; });
+    const images = [], picture = doc.picture ? await load(doc.picture) : null;
     // Once to count the pages, once to keep them.
-    const count = await draw(doc, 0, async () => {});
-    await draw(doc, count, async canvas => { images.push(await jpeg(canvas)); });
+    const count = await draw(doc, 0, async () => {}, picture);
+    await draw(doc, count, async canvas => { images.push(await jpeg(canvas)); }, picture);
     return build(images);
   }
   window.Pdf = { make };

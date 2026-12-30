@@ -480,7 +480,7 @@
       const range = (name, title) => `<form data-range="${name}">${dateFields(s[name], title)}</form>`;
       return head(`${T('صورت‌حساب')} · ${esc(x.name)}`, btn('pdf', T('ارسال PDF'), { cls: 'primary', icon: 'share', attrs: k }) + btn('share', T('متن کوتاه'), { attrs: k }) + btn('print', T('چاپ'), { icon: 'print' })) +
         `<div class="stack"><section class="card no-print"><div class="ranges">${range('from', T('از تاریخ'))}${range('to', T('تا تاریخ'))}</div></section>
-        <section class="card"><p class="muted small">${both(s.from)} – ${both(s.to)}</p><div class="scroll"><table class="statement"><thead><tr>${HEAD().map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>
+        <section class="card"><img class="letterhead" src="${LETTERHEAD}" width="1240" height="400" alt="DANIAL EXCHANGE · صرافی دانیال"><p class="muted small">${both(s.from)} – ${both(s.to)}</p><div class="scroll"><table class="statement"><thead><tr>${HEAD().map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>
         <tr><td></td><td>${T('مانده قبلی')}</td><td></td><td></td><td>${owing(s.open).map(esc).join('<br>')}</td></tr>
         ${s.lines.map(l => `<tr><td>${date(l.date)}${lang === 'tr' ? '' : `<br><span class="small muted">${greg(l.date)}</span>`}</td><td>${esc(describe(l, key))}</td><td>${cells(l.delta).filter(id => l.delta[id] > 0).map(id => plainMoney(l.delta[id], id)).join('<br>')}</td><td>${cells(l.delta).filter(id => l.delta[id] < 0).map(id => plainMoney(-l.delta[id], id)).join('<br>')}</td><td>${owing(l.after).map(esc).join('<br>')}</td></tr>`).join('')}</tbody></table></div>
         <p><b>${T('مانده نهایی')}:</b> ${owing(s.close).map(esc).join(' · ')}</p></section></div>`;
@@ -1440,7 +1440,7 @@
   function showLock(forgot) {
     if (!lockData()) return;
     const on = S.status().on;
-    lockBox.innerHTML = `<form novalidate data-kind="${forgot ? 'unlock-password' : 'unlock'}"><img src="icons/icon-192.png" alt="" width="64" height="64"><h2>${T('دفتر صرافی')}</h2>
+    lockBox.innerHTML = `<form novalidate data-kind="${forgot ? 'unlock-password' : 'unlock'}"><img src="icons/danial-192.png" alt="" width="64" height="64"><h2>${T('دفتر صرافی')}</h2>
       ${!forgot ? pinField('pin', T('رمز قفل')) : on ? field(T('ایمیل'), 'email', S.status().email, 'type="email" dir="ltr"') + field(T('رمز حساب'), 'password', '', 'type="password" dir="ltr"').replace('autocomplete="off"', 'autocomplete="current-password"') : `<p>${T('این دستگاه به حسابی وصل نیست، پس فقط همان رمز قفل آن را باز می‌کند.')}</p>`}
       <p class="error" role="alert"></p>${forgot && !on ? '' : `<button class="btn primary">${T('باز کردن')}</button>`}${btn(forgot ? 'lock-back' : 'lock-forgot', forgot ? T('برگشت') : T('رمز را فراموش کرده‌ام'))}</form>`;
     if (!lockBox.open) lockBox.showModal();
@@ -1497,9 +1497,11 @@
     }
     return `${x.side === 'buy' ? T('خرید از شما: {0}', m(x.amount, x.cur)) : T('فروش به شما: {0}', m(x.amount, x.cur))} × ${fmt(x.rate)}${end(x.settled)}`;
   }
+  // The logo on top of what customers get. The reports for the user go without it.
+  const LETTERHEAD = 'icons/letterhead.png';
   async function pdf(key) {
     const d = data(), x = d.people.find(p => p.key === key), s = account(d.c, key), ids = (o, f) => L.ALL_IDS.filter(id => o[id] * f > 0).map(id => plainMoney(Math.abs(o[id]), id));
-    return savePdf({ title: `${T('صورت‌حساب')} ${x.name}`, lines: [`${both(s.from)} – ${both(s.to)}`], head: HEAD(), widths: [20, 34, 18, 18, 26],
+    return savePdf({ picture: LETTERHEAD, accent: '#0b1731', title: `${T('صورت‌حساب')} ${x.name}`, lines: [`${both(s.from)} – ${both(s.to)}`], head: HEAD(), widths: [20, 34, 18, 18, 26],
       rows: [[[''], [T('مانده قبلی')], [''], [''], owing(s.open)]].concat(s.lines.map(l => [[date(l.date), greg(l.date)].filter(Boolean), [describe(l, key)], ids(l.delta, 1).concat(''), ids(l.delta, -1).concat(''), owing(l.after)].map(c => (c.length > 1 ? c.filter(Boolean) : c)))),
       foot: [`${T('مانده نهایی')}:`].concat(owing(s.close))
     }, `statement-${s.to}.pdf`);

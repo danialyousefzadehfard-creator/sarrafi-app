@@ -8,12 +8,12 @@
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#eef2ef",
+  "background_color": "#0b1731",
   "theme_color": "#0f1f1b",
-  "shortcuts": [{ "name": "خرید و فروش سریع", "url": "./#/quick", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] }],
+  "shortcuts": [{ "name": "خرید و فروش سریع", "url": "./#/quick", "icons": [{ "src": "icons/danial-192.png", "sizes": "192x192" }] }],
   "icons": [
-    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
-    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
-    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+    { "src": "icons/danial-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/danial-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/danial-mask-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ]
 }

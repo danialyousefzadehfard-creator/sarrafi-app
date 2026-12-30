@@ -40,6 +40,7 @@ Rules
 - `photo` on an entry is the id of a JPEG kept outside the ledger: IndexedDB here, the private bucket `photos/<owner>/<id>.jpg` there. `commit()` drops a picture once nothing, the trash included, points to it. Backup files hold no pictures.
 - Staff: `members` ties an account to an owner. The database gives staff only the rows they wrote (`author`) and takes only trades, receipts and trash from them. `staff` in app.js only hides pages; it is not what protects the data. `by` is their name on the entry.
 - The day (`#/day/<date>`) and month reports stand on `matched()`: each sale beside the purchase it came out of. `Pdf.make` takes several tables (`sections`) and draws all pages on one canvas, because phones cannot hold many.
+- `icons/letterhead.png` (the user's logo) heads every statement a customer gets, on screen, in print and in the PDF; the user's own reports go without. An icon that changes gets a new file name, or installed apps keep the old one.
 - A customer's file is `FILE` in app.js (five tabs, `#/c/<key>/<tab>`) on top of `profile()` in core.js. `supplied` is profit made on what was bought from them: already in the total, never added to it. `aging()` is first in, first out. Fields of the file: `details()` in core.js; `docs` are picture ids like `photo`. The credit limit warns, never blocks.
 - The recovery code replaces email recovery (there is no mail server). The server keeps only its hash; it works once.
 - Server functions: `supabase functions deploy <name> --no-verify-jwt --use-api`.
