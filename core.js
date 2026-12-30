@@ -23,7 +23,7 @@
   function emptyState() {
     const opening = { IRT: 0 }, rates = {};
     CUR_IDS.forEach(id => { opening[id] = { qty: 0, rate: 0 }; rates[id] = 0; });
-    return { v: 2, seq: 0, opening, rates, trades: [], receipts: [], moves: [], people: [], counts: [], trash: [], auto: true, contact: { phone: '', whatsapp: '', address: '', card: '' } };
+    return { v: 2, seq: 0, opening, rates, trades: [], receipts: [], moves: [], people: [], counts: [], trash: [], auto: true, contact: { phone: '', whatsapp: '', address: '', card: '' }, closed: '' };
   }
 
   /* ---------- text and numbers ---------- */
@@ -139,17 +139,20 @@
      purchase the user picked (lot: its n), and the rest out of the newest ones, because here
      something is mostly bought for the sale that follows. Whatever else leaves a box comes out
      of the oldest lot, so that it does not cut into what was just bought.
+     What is sold before it is bought costs the last known rate for the time being; the purchase
+     that covers it then sets the true cost, and the sale's profit with it.
      avg is the average of the lots still there. It values a box and never sets a sale's profit.
      An expense also lowers the net profit, at its cost.
      log[cur] is every change of a box with the quantity after it. */
   function compute(state) {
-    const cash = {}, log = {}, old = {}, lots = {}, last = {};
+    const cash = {}, log = {}, old = {}, lots = {}, last = {}, shorts = {};
     ALL_IDS.forEach(id => {
       const o = id === 'IRT' ? { qty: state.opening.IRT, rate: 1 } : state.opening[id];
       cash[id] = { qty: o.qty, avg: o.rate, profit: 0 };
       log[id] = [];
       lots[id] = o.qty > 0 ? [{ n: OPENING, qty: o.qty, rate: o.rate, date: '' }] : [];
       last[id] = o.rate;
+      shorts[id] = [];
       // Debts from before this ledger belong to the box, but never touch average cost or profit.
       old[id] = clean(state.people.reduce((a, p) => a + ((p.debts && p.debts[id]) || 0), 0));
     });
@@ -167,15 +170,29 @@
     // Call add and take before shift. Without a rate, what comes in costs the present average.
     // say: the rate as it was written, where the cost of one differs from it by a rounding.
     function add(id, amount, rate, x) {
-      const c = cash[id], left = clean(amount - Math.max(0, -c.qty));
       if (id === 'IRT') return;
+      const c = cash[id], left = clean(amount - Math.max(0, -c.qty));
       if (rate) last[id] = rate;
       if (rate && !c.avg) lots[id].forEach(l => { l.rate = rate; });
+      cover(id, amount, rate || c.avg, x);
       if (left > 0) lots[id].push({ n: x.n, qty: left, rate: rate || c.avg, say: x.toman ? x.rate : 0, date: x.date });
       level(id);
     }
+    /* What went out before it came in gets its true cost from what comes in now, oldest first.
+       What is still uncovered is counted at this newer rate, so that boxes and profit agree. */
+    function cover(id, amount, rate, x) {
+      let left = amount;
+      shorts[id] = shorts[id].filter(s => {
+        const qty = Math.min(s.qty, left);
+        if (qty > 0) { left = clean(left - qty); s.qty = clean(s.qty - qty); s.settle(qty, rate, { n: x.n, qty, rate, say: x.toman ? x.rate : rate, date: x.date }); }
+        if (!(s.qty > 0)) return false;
+        if (rate > 0) s.settle(s.qty, rate, null);
+        return true;
+      });
+    }
     // Gives the cost and the lots it came from. What was sold before it was bought costs the last rate.
-    function take(id, amount, newest, lot) {
+    // later(more): the cost turned out higher by more, or lower.
+    function take(id, amount, newest, lot, later) {
       if (id === 'IRT') return { cost: amount, from: [] };
       const list = newest ? lots[id].slice().reverse() : lots[id].slice(), from = [], first = lot && list.findIndex(l => l.n === lot);
       if (lot && first > 0) list.unshift(list.splice(first, 1)[0]);
@@ -186,44 +203,56 @@
         from.push({ n: l.n, qty, rate: l.rate, say: l.say || l.rate, date: l.date });
         l.qty = clean(l.qty - qty); left = clean(left - qty); cost += qty * l.rate;
       });
-      if (left > 0) { cost += left * last[id]; from.push({ n: 0, qty: left, rate: last[id], say: last[id], date: '' }); }
+      if (left > 0) {
+        const open = { n: 0, qty: left, rate: last[id], say: last[id], date: '' };
+        cost += left * last[id]; from.push(open);
+        shorts[id].push({ qty: left, settle(qty, rate, found) {
+          const more = clean(qty * (rate - open.rate));
+          if (found) { open.qty = clean(open.qty - qty); from.splice(from.indexOf(open), open.qty > 0 ? 0 : 1, found); } else { open.rate = open.say = rate; }
+          if (later) later(more, found);
+        } });
+      }
       level(id);
       return { cost: clean(cost), from };
     }
 
     /* A gain or loss made in a currency itself, not in toman. Its toman value is at cost,
        else at today's rate; with neither it is null and the currency is listed in unpriced. */
-    function gained(id, amount, rate, x) {
+    function gained(id, amount, rate, x, later) {
       const b = cash[id], value = b.avg || rate || state.rates[id] || 0;
       if (!b.avg && b.qty <= 0) b.avg = last[id] = value;
-      const cost = amount < 0 ? take(id, -amount).cost : 0;
+      const cost = amount < 0 ? take(id, -amount, false, 0, later).cost : 0;
       if (amount > 0) add(id, amount, 0, x);
       if (amount < 0 && b.avg) return -cost;
       if (amount && !value && !unpriced.includes(id)) unpriced.push(id);
       return amount && !value ? null : clean(amount * value);
     }
+    // For a row whose profit was booked before its cost was final.
+    const mend = (id, row) => more => { if (row.profit === null) return; row.profit = clean(row.profit - more); earn(id, -more); };
     const earn = (id, p) => { cash[id].profit = clean(cash[id].profit + p); profit = clean(profit + p); };
+
+    const outOf = (l, x, total) => ({ n: x.n, date: x.date, customer: x.customer, qty: l.qty, rate: x.rate, profit: clean(l.qty * (total / x.amount - l.rate)) });
 
     /* A swap gives amount of cur and takes amount2 of cur2, with no toman in between.
        What is taken costs what was given for it, so the profit appears when it is sold. With a
        toman rate for the given currency it counts as a sale at that rate and a purchase.
        The same currency on both sides (another city) gains or loses the difference at once. */
     function swap(x, c) {
-      const extra = {}, known = c.avg > 0;
+      const extra = {}, known = c.avg > 0, row = Object.assign({}, x);
       let p = null, total = 0;
       if (x.cur === x.cur2) {
         extra.gain = clean(x.amount2 - x.amount);
         total = clean(x.amount * (x.rate || c.avg));
-        p = gained(x.cur, extra.gain, x.rate, x);
+        p = gained(x.cur, extra.gain, x.rate, x, mend(x.cur, row));
       } else {
-        const { cost, from } = take(x.cur, x.amount, true);
+        const { cost, from } = take(x.cur, x.amount, true, 0, mend(x.cur, row));
         total = x.rate ? clean(x.amount * x.rate) : cost;
         add(x.cur2, x.amount2, total / x.amount2, x);
         extra.from = from;
         if (known) p = clean(total - cost); else missing++;
       }
       if (p !== null) earn(x.cur, p);
-      const row = Object.assign({}, x, { total, avg: c.avg, profit: p }, extra);
+      Object.assign(row, { total, avg: c.avg, profit: p }, extra);
       rows.push(row);
       shift(x.cur, -x.amount, 'trade', row);
       shift(x.cur2, x.amount2, 'trade', row);
@@ -232,9 +261,9 @@
     /* A deal passes amount of cur between the customer and a partner. Against it stands amount2
        of cur2 with the customer and amount3 with the partner; the gap is the gain, in cur2. */
     function deal(x) {
-      const gain = clean(x.dir === 'in' ? x.amount3 - x.amount2 : x.amount2 - x.amount3), p = gained(x.cur2, gain, 0, x);
+      const gain = clean(x.dir === 'in' ? x.amount3 - x.amount2 : x.amount2 - x.amount3), row = Object.assign({}, x), p = gained(x.cur2, gain, 0, x, mend(x.cur2, row));
       if (p !== null) earn(x.cur2, p);
-      const row = Object.assign({}, x, { rate: 0, total: clean(x.amount2 * cash[x.cur2].avg), avg: cash[x.cur2].avg, profit: p, gain });
+      Object.assign(row, { rate: 0, total: clean(x.amount2 * cash[x.cur2].avg), avg: cash[x.cur2].avg, profit: p, gain });
       rows.push(row);
       if (gain) shift(x.cur2, gain, 'trade', row);
     }
@@ -243,15 +272,17 @@
       .sort((a, b) => inOrder(a.x, b.x)).forEach(({ x, trade }) => {
         const c = cash[x.cur];
         if (!trade) {
-          let cost = 0;
+          // value: what a deposit or withdrawal was worth, which is no profit but changes the capital.
+          let cost = 0, value = 0;
+          const row = Object.assign({}, x), spent = x.dir === 'expense';
           if (x.dir === 'expense') {
             // At cost, else at today's rate, like a gain made in a currency.
-            const value = c.avg || state.rates[x.cur] || 0;
-            if (c.avg && !x.personal) cost = take(x.cur, x.amount).cost; else if (value) cost = clean(x.amount * value); else if (!unpriced.includes(x.cur)) unpriced.push(x.cur);
+            const one = c.avg || state.rates[x.cur] || 0;
+            if (c.avg && !x.personal) cost = take(x.cur, x.amount, false, 0, more => { row.cost = clean(row.cost + more); expense = clean(expense + more); }).cost; else if (one) cost = clean(x.amount * one); else if (!unpriced.includes(x.cur)) unpriced.push(x.cur);
             if (!x.personal) expense = clean(expense + cost);
           }
-          if (x.dir === 'in') add(x.cur, x.amount, 0, x); else if (!x.personal && !(x.dir === 'expense' && c.avg)) take(x.cur, x.amount);
-          const row = Object.assign({}, x, { cost });
+          if (x.dir === 'in') { value = clean(x.amount * c.avg); add(x.cur, x.amount, 0, x); } else if (!x.personal && !(spent && c.avg)) value = -take(x.cur, x.amount, false, 0, more => { row.value = clean(row.value - more); }).cost;
+          Object.assign(row, { cost, value: spent ? 0 : value });
           moves.push(row);
           // Personal spending is only counted: it touches no box and no profit.
           if (!x.personal) shift(x.cur, x.dir === 'in' ? x.amount : -x.amount, 'move', row);
@@ -260,17 +291,28 @@
         if (x.side === 'swap') { swap(x, c); return; }
         if (x.side === 'deal') { deal(x); return; }
         const total = tomanOf(x), buy = x.side === 'buy';
-        const known = c.avg > 0, extra = {};
+        const known = c.avg > 0, extra = {}, row = Object.assign({}, x);
         let p = null;
-        if (buy) add(x.cur, x.amount, x.toman ? total / x.amount : x.rate, x);
-        else { const t = take(x.cur, x.amount, true, x.lot); extra.from = t.from; if (known) p = clean(total - t.cost); else missing++; }
+        if (buy) { row.out = []; bought.set(x.n, row); add(x.cur, x.amount, x.toman ? total / x.amount : x.rate, x); }
+        else {
+          let cost = 0;
+          const sale = (more, found) => {
+            cost = clean(cost + more);
+            if (found) { const b = bought.get(found.n); if (b) b.out.push(outOf(found, x, total)); }
+            if (row.profit !== null) mend(x.cur, row)(more);
+            else if (row.from.every(l => l.n && l.rate > 0)) { row.profit = clean(total - cost); earn(x.cur, row.profit); missing--; } // sold first, bought later: now the cost is known
+          };
+          const t = take(x.cur, x.amount, true, x.lot, sale);
+          cost = t.cost; extra.from = t.from;
+          if (known) p = clean(total - cost); else missing++;
+        }
         if (p !== null) {
           c.profit = clean(c.profit + p);
           profit = clean(profit + p);
         }
-        const row = Object.assign({}, x, { total, avg: c.avg, profit: p }, extra);
+        Object.assign(row, { total, avg: c.avg, profit: p }, extra);
         // out: the sales that came out of a purchase, each with its own profit.
-        if (buy) { row.out = []; bought.set(x.n, row); } else if (p !== null) extra.from.forEach(l => { const b = bought.get(l.n); if (b) b.out.push({ n: x.n, date: x.date, customer: x.customer, qty: l.qty, rate: x.rate, profit: clean(l.qty * (total / x.amount - l.rate)) }); });
+        if (!buy && p !== null) extra.from.forEach(l => { const b = bought.get(l.n); if (b) b.out.push(outOf(l, x, total)); });
         rows.push(row);
         shift(x.cur, buy ? x.amount : -x.amount, 'trade', row);
         shift('IRT', buy ? -total : total, 'trade', row);
@@ -530,6 +572,75 @@
     return Array.from(map.values()).sort((a, b) => (a.date < b.date ? -1 : 1));
   }
 
+  const priceOf = (state, c, id) => (id === 'IRT' ? 1 : state.rates[id] || c.cash[id].avg || 0);
+
+  /* The balance sheet: what is in the boxes, what customers owe, what is owed to them, and what is
+     left, which is the capital. Beside it, how the capital came to be: what there was at the
+     start, what was put in or taken out, the net profit, and what today's rates add to the cost
+     of what is held. off is the gap between the two ways, 0 when the books are right. */
+  function sheet(state, c, people) {
+    const hand = inHand(c, people), sum = l => clean(l.reduce((a, x) => a + x.value, 0));
+    const line = (id, qty) => ({ id, qty: clean(qty), rate: priceOf(state, c, id), value: clean(qty * priceOf(state, c, id)) });
+    const side = f => ALL_IDS.map(id => line(id, people.reduce((a, p) => a + Math.max(f * p.cur[id].balance, 0), 0))).filter(l => l.qty);
+    const cash = ALL_IDS.map(id => line(id, hand[id])).filter(l => l.qty), owed = side(1), owe = side(-1), total = capital(state, c);
+    const start = clean(state.opening.IRT + CUR_IDS.reduce((a, id) => a + state.opening[id].qty * state.opening[id].rate, 0) + ALL_IDS.reduce((a, id) => a + c.cash[id].old * priceOf(state, c, id), 0));
+    const added = clean(c.moves.reduce((a, m) => a + (m.value || 0), 0));
+    const revalued = clean(CUR_IDS.reduce((a, id) => a + (c.cash[id].qty - c.cash[id].old) * (priceOf(state, c, id) - c.cash[id].avg), 0));
+    return { cash, owed, owe, cashSum: sum(cash), owedSum: sum(owed), oweSum: sum(owe), total, start, added, net: c.net, revalued, off: clean(total - start - added - c.net - revalued) };
+  }
+
+  // Letters that are often mixed up count as the same, and so do marks and spaces.
+  const plainName = s => nameKey(s).replace(/ı/g, 'i').normalize('NFD').replace(/[\u0300-\u036f\u064b-\u0652\u200c\s()._-]/g, '');
+  function apart(a, b, most) {
+    if (Math.abs(a.length - b.length) > most) return most + 1;
+    let row = Array.from({ length: b.length + 1 }, (_, i) => i);
+    for (let i = 1; i <= a.length; i++) { const next = [i]; for (let j = 1; j <= b.length; j++) next[j] = Math.min(next[j - 1] + 1, row[j] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); row = next; }
+    return row[b.length];
+  }
+
+  /* What an accountant would look for. Each finding has a level (1 wrong, 2 likely wrong,
+     3 worth knowing), a kind, a key that names it for good, and what it is about. */
+  function audit(state, c, people, now) {
+    const out = [], hand = inHand(c, people), add = (level, kind, key, x) => out.push(Object.assign({ level, kind, key: kind + ':' + key }, x));
+    ALL_IDS.forEach(id => { if (hand[id] < -0.005) add(1, 'negative', id, { cur: id, amount: hand[id] }); });
+    c.rows.forEach(t => {
+      if (t.side === 'sell' && t.from.some(l => !l.n)) add(t.profit === null ? 1 : 2, 'short', t.n, { item: t, list: 'trade' }); else if (t.profit === null && ['sell', 'swap'].includes(t.side)) add(1, 'cost', t.n, { item: t, list: 'trade' });
+    });
+    // A rate far from those just before and after it in the same currency is mostly a slip.
+    CUR_IDS.forEach(id => {
+      const l = c.rows.filter(t => t.cur === id && (t.side === 'buy' || t.side === 'sell'));
+      l.forEach((t, i) => {
+        const near = l.slice(Math.max(0, i - 3), i + 4).filter(x => x !== t).map(x => x.rate).sort((a, b) => a - b), mid = near[near.length >> 1];
+        if (near.length >= 2 && (t.rate > mid * 1.12 || t.rate < mid / 1.12)) add(2, 'rate', t.n, { item: t, list: 'trade', usual: mid });
+      });
+      // The middle one of the last three, so that a slip is not taken for the market.
+      const last = l.slice(-3).map(x => x.rate).sort((a, b) => a - b), usual = l.length < 3 ? l.length && l[l.length - 1].rate : last[1];
+      if (usual && state.rates[id] && c.cash[id].qty && Math.abs(state.rates[id] / usual - 1) > 0.02) add(3, 'stale', id + usual, { cur: id, rate: state.rates[id], usual });
+    });
+    const twice = (items, list, print) => { const seen = new Map(); items.forEach(x => { const k = JSON.stringify(print(x)); if (seen.has(k)) add(2, 'twice', x.n, { item: x, list, first: seen.get(k) }); else seen.set(k, x); }); };
+    twice(state.receipts, 'receipt', r => [nameKey(r.customer), r.dir, r.cur, r.amount, r.date, r.ref]);
+    twice(state.trades, 'trade', t => [nameKey(t.customer), nameKey(t.partner), t.side, t.dir, t.cur, t.amount, t.rate, t.cur2, t.amount2, t.date, t.ref, t.lot]);
+    state.trades.map(x => [x, 'trade']).concat(state.receipts.map(x => [x, 'receipt']), state.moves.map(x => [x, 'move'])).forEach(([x, list]) => { if (x.date > now) add(2, 'future', x.n, { item: x, list }); });
+    const open = ages(state, c.rows), late = addDays(now, -3);
+    people.forEach(p => {
+      const since = open.get(p.key) || {};
+      CUR_IDS.forEach(id => { if (since[id] && since[id] <= late && Math.abs(p.cur[id].balance) > 0.005) add(3, 'waiting', p.key + id + since[id], { person: p, cur: id, amount: p.cur[id].balance, since: since[id] }); });
+      if (p.limit) { const w = worth(state, c, Object.fromEntries(ALL_IDS.map(id => [id, p.cur[id].balance]))).total; if (w > p.limit) add(2, 'limit', p.key, { person: p, amount: w - p.limit }); }
+    });
+    const names = people.map(p => ({ p, s: plainName(p.name) }));
+    names.forEach((a, i) => { for (let j = i + 1; j < names.length; j++) { const b = names[j], most = Math.min(a.s.length, b.s.length) >= 10 ? 2 : 1; if (Math.min(a.s.length, b.s.length) >= 5 && a.s.replace(/\D/g, '') === b.s.replace(/\D/g, '') && apart(a.s, b.s, most) <= most) add(2, 'names', [a.p.key, b.p.key].sort().join('|'), { person: a.p, other: b.p }); } });
+    const counted = state.counts.reduce((a, x) => (x.date > a ? x.date : a), '');
+    if (state.trades.length >= 10 && counted < addDays(now, -7)) add(3, 'count', counted, { since: counted });
+    return out.sort((a, b) => a.level - b.level);
+  }
+
+  /* Whether next changes money in a closed period. Names, notes and pictures may still change. */
+  function breaksClosed(state, next) {
+    if (!state.closed) return false;
+    const print = s => ['trades', 'receipts', 'moves'].flatMap(l => s[l].filter(x => x.date <= state.closed).map(x => l + JSON.stringify([x.n, x.date, x.side, x.dir, x.cur, x.amount, x.rate, x.toman || 0, x.cur2, x.amount2, x.amount3, !!x.settled, !!x.settled2, x.lot || 0, x.personal === true, !nameKey(x.customer), !nameKey(x.partner)]))).sort().join();
+    return print(state) !== print(next);
+  }
+
   /* Every sale of a period beside the purchase it came out of: from whom at which rate, to whom at
      which rate, and what that part made. A sale out of two purchases gives two lines. The profits
      add up to the sales' own; null where the cost is not known. */
@@ -564,6 +675,7 @@
       if (o[id]) s.opening[id] = { qty: num(o[id].qty), rate: num(o[id].rate) };
       if (r[id] !== undefined) s.rates[id] = num(r[id]);
     });
+    s.closed = isIso(data.closed) ? data.closed : ''; // entries up to this day are final
     // Rates come from the market by themselves, unless the user has written their own.
     s.auto = data.auto === undefined ? !CUR_IDS.some(id => s.rates[id]) : data.auto !== false;
     // photo: the id of a picture kept outside the ledger. by: the member of staff who wrote the entry.
@@ -708,5 +820,5 @@
   }
   const toCsv = table => '\ufeff' + table.map(r => r.map(csvCell).join(',')).join('\r\n');
 
-  root.Ledger = { CURRENCIES, CUR_IDS, ALL_IDS, CALENDARS, emptyState, toLatinDigits, parseNum, guessNumber, cleanName, nameKey, intlPhone, isIso, addDays, toJalali, fromJalali, today, inOrder, compute, lotsFor, OPENING, amountFor, tomanOf, customers, inHand, byCity, gains, expenses, capital, daily, matched, readBackup, savePerson, removePerson, discard, restore, tidy, history, statement, ages, AGES, GROUPS, aging, worth, profile, near, addPeople, setDebt, toCsv };
+  root.Ledger = { CURRENCIES, CUR_IDS, ALL_IDS, CALENDARS, emptyState, toLatinDigits, parseNum, guessNumber, cleanName, nameKey, intlPhone, isIso, addDays, toJalali, fromJalali, today, inOrder, compute, lotsFor, OPENING, amountFor, tomanOf, customers, inHand, byCity, gains, expenses, capital, sheet, audit, breaksClosed, daily, matched, readBackup, savePerson, removePerson, discard, restore, tidy, history, statement, ages, AGES, GROUPS, aging, worth, profile, near, addPeople, setDebt, toCsv };
 })(typeof window !== 'undefined' ? window : globalThis);
