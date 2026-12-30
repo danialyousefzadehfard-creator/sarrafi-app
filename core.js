@@ -598,6 +598,19 @@
     return row[b.length];
   }
 
+  /* The halves of a trade that change hands: who, which currency, how much, and whether it comes
+     in or goes out. */
+  function legs(t) {
+    const leg = (name, dir, cur, amount) => ({ name, dir, cur, amount }), back = d => (d === 'in' ? 'out' : 'in');
+    if (t.side === 'swap') return [leg(t.customer, 'out', t.cur, t.amount), leg(t.customer, 'in', t.cur2, t.amount2)];
+    if (t.side === 'deal') return [leg(t.customer, t.dir, t.cur, t.amount), leg(t.customer, back(t.dir), t.cur2, t.amount2), leg(t.partner, back(t.dir), t.cur, t.amount), leg(t.partner, t.dir, t.cur2, t.amount3)];
+    const dir = t.side === 'buy' ? 'in' : 'out';
+    return [leg(t.customer, dir, t.cur, t.amount), leg(t.customer, back(dir), 'IRT', tomanOf(t))];
+  }
+  // Agreed but not yet delivered, the earliest first; and what a list of them brings in and takes.
+  const pending = state => state.trades.filter(t => t.due && !t.done).sort((a, b) => (a.due < b.due ? -1 : a.due > b.due ? 1 : inOrder(a, b)));
+  function flows(list) { const out = { in: {}, out: {} }; list.forEach(t => legs(t).forEach(l => { out[l.dir][l.cur] = clean((out[l.dir][l.cur] || 0) + l.amount); })); return out; }
+
   /* What an accountant would look for. Each finding has a level (1 wrong, 2 likely wrong,
      3 worth knowing), a kind, a key that names it for good, and what it is about. */
   function audit(state, c, people, now) {
@@ -621,6 +634,7 @@
     twice(state.receipts, 'receipt', r => [nameKey(r.customer), r.dir, r.cur, r.amount, r.date, r.ref]);
     twice(state.trades, 'trade', t => [nameKey(t.customer), nameKey(t.partner), t.side, t.dir, t.cur, t.amount, t.rate, t.cur2, t.amount2, t.date, t.ref, t.lot]);
     state.trades.map(x => [x, 'trade']).concat(state.receipts.map(x => [x, 'receipt']), state.moves.map(x => [x, 'move'])).forEach(([x, list]) => { if (x.date > now) add(2, 'future', x.n, { item: x, list }); });
+    pending(state).filter(t => t.due < now).forEach(t => add(2, 'overdue', t.n + t.due, { item: t, list: 'trade' }));
     const open = ages(state, c.rows), late = addDays(now, -3);
     people.forEach(p => {
       const since = open.get(p.key) || {};
@@ -693,7 +707,9 @@
     const party = x => ({ customer: cleanName(text(x.customer, 80)), ref: toLatinDigits(text(x.ref, 4)).replace(/\D/g, '') });
     const swapped = x => Object.assign(party(x), { side: 'swap', cur: pick(x.cur, CUR_IDS), rate: num(x.rate), settled: x.settled === true, cur2: pick(x.cur2, CUR_IDS), amount2: pos(x.amount2), place: text(x.place, 40), place2: text(x.place2, 40) });
     const dealt = x => Object.assign(swapped(Object.assign({}, x, { rate: 0 })), { side: 'deal', dir: pick(x.dir, ['in', 'out']), partner: cleanName(text(x.partner, 80)), amount3: pos(x.amount3), settled2: x.settled2 === true });
-    read(data.trades, s.trades, x => x.side === 'swap' ? swapped(x) : x.side === 'deal' ? dealt(x) : Object.assign(party(x), { side: pick(x.side, ['buy', 'sell']), cur: pick(x.cur, CUR_IDS), rate: pos(x.rate), settled: x.settled === true, place: text(x.place, 40), lot: x.side === 'sell' && Number.isInteger(x.lot) && x.lot >= OPENING ? x.lot : 0, toman: typeof x.toman === 'number' && x.toman > 0 && Math.abs(x.toman - x.amount * x.rate) <= x.rate * 0.006 + 1 ? x.toman : 0 }));
+    // due: the day it is to be delivered and paid, when that is not at once. done: that has happened.
+    const later = x => ({ due: isIso(x.due) ? x.due : '', done: isIso(x.due) && x.done === true });
+    read(data.trades, s.trades, x => Object.assign(x.side === 'swap' ? swapped(x) : x.side === 'deal' ? dealt(x) : Object.assign(party(x), { side: pick(x.side, ['buy', 'sell']), cur: pick(x.cur, CUR_IDS), rate: pos(x.rate), settled: x.settled === true, place: text(x.place, 40), lot: x.side === 'sell' && Number.isInteger(x.lot) && x.lot >= OPENING ? x.lot : 0, toman: typeof x.toman === 'number' && x.toman > 0 && Math.abs(x.toman - x.amount * x.rate) <= x.rate * 0.006 + 1 ? x.toman : 0 }), later(x)));
     read(data.receipts, s.receipts, x => Object.assign(party(x), { dir: pick(x.dir, ['in', 'out']), cur: pick(x.cur, ALL_IDS), place: text(x.place, 40), with: Number.isInteger(x.with) && x.with > 0 ? x.with : 0, twin: Number.isInteger(x.twin) && x.twin > 0 ? x.twin : 0 })); // with: the trade it was entered with. twin: the same money at the other customer
     read(list(data.moves), s.moves, x => ({ dir: pick(x.dir, ['in', 'out', 'expense']), cur: pick(x.cur, ALL_IDS), place: text(x.place, 40), personal: x.dir === 'expense' && x.personal === true }));
     // Counts of the boxes and the trash are numbered with the others.
@@ -820,5 +836,5 @@
   }
   const toCsv = table => '\ufeff' + table.map(r => r.map(csvCell).join(',')).join('\r\n');
 
-  root.Ledger = { CURRENCIES, CUR_IDS, ALL_IDS, CALENDARS, emptyState, toLatinDigits, parseNum, guessNumber, cleanName, nameKey, intlPhone, isIso, addDays, toJalali, fromJalali, today, inOrder, compute, lotsFor, OPENING, amountFor, tomanOf, customers, inHand, byCity, gains, expenses, capital, sheet, audit, breaksClosed, daily, matched, readBackup, savePerson, removePerson, discard, restore, tidy, history, statement, ages, AGES, GROUPS, aging, worth, profile, near, addPeople, setDebt, toCsv };
+  root.Ledger = { CURRENCIES, CUR_IDS, ALL_IDS, CALENDARS, emptyState, toLatinDigits, parseNum, guessNumber, cleanName, nameKey, intlPhone, isIso, addDays, toJalali, fromJalali, today, inOrder, compute, lotsFor, OPENING, amountFor, tomanOf, customers, inHand, byCity, gains, expenses, capital, sheet, legs, pending, flows, audit, breaksClosed, daily, matched, readBackup, savePerson, removePerson, discard, restore, tidy, history, statement, ages, AGES, GROUPS, aging, worth, profile, near, addPeople, setDebt, toCsv };
 })(typeof window !== 'undefined' ? window : globalThis);
