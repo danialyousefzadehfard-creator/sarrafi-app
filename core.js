@@ -704,8 +704,9 @@
     s.closed = isIso(data.closed) ? data.closed : ''; // entries up to this day are final
     // Rates come from the market by themselves, unless the user has written their own.
     s.auto = data.auto === undefined ? !CUR_IDS.some(id => s.rates[id]) : data.auto !== false;
+    // hidden: left out of the lists, but it counts in every balance, box and profit as before.
     // photo: the id of a picture kept outside the ledger. by: the member of staff who wrote the entry.
-    const extra = x => ({ photo: /^[a-z0-9]{1,30}$/.test(x.photo || '') ? x.photo : '', by: text(x.by, 60) });
+    const extra = x => ({ photo: /^[a-z0-9]{1,30}$/.test(x.photo || '') ? x.photo : '', by: text(x.by, 60), hidden: x.hidden === true });
     const used = new Set();
     const read = (from, to, more) => from.forEach(x => {
       if (!x || typeof x !== 'object') bad();

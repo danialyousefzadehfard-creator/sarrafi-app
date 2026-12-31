@@ -259,3 +259,5 @@ dialog .flow { padding-bottom: 0; } .flow section { display: grid; gap: 14px; mi
 .finding { display: grid; gap: 10px; padding: 14px 4px; } .finding > div:first-child { display: grid; gap: 3px; border-inline-start: 4px solid var(--line); padding-inline-start: 12px; } .finding.l1 > div:first-child { border-color: var(--bad); } .finding.l2 > div:first-child { border-color: var(--warn); } .finding .btn { min-height: 38px; padding: 6px 14px; font-size: 13.5px; }
 .books h3 { font-size: 14px; margin-top: 14px; color: var(--brand); } .books td:last-child { text-align: end; }
 .when { display: grid; gap: 5px; } .dueday + .dueday { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 14px; } .dueday h3 { font-size: 14px; margin-bottom: 4px; } .dueday.late h3 { color: var(--bad); } .duerow { padding: 6px 0 12px; } .duerow .btn { min-height: 40px; padding: 6px 14px; font-size: 14px; }
+.rowtools { padding: 0 4px 12px; } .rowtools .btn, .txtools .btn { min-height: 38px; padding: 6px 14px; font-size: 13.5px; } .txtools { margin-bottom: 12px; }
+.choice { border: 1px solid var(--line); border-radius: 15px; padding: 14px; display: grid; gap: 10px; }
