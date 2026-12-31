@@ -319,8 +319,33 @@
         shift(x.cur, buy ? x.amount : -x.amount, 'trade', row);
         shift('IRT', buy ? -total : total, 'trade', row);
       });
-    ALL_IDS.forEach(id => { cash[id].qty = clean(cash[id].qty + old[id]); cash[id].old = old[id]; });
-    return { cash, log, lots, rows, moves, profit, expense, net: clean(profit - expense), missing, unpriced };
+    /* A sale whose money bought another currency, or was paid for by it, is one deal with that
+       purchase: its profit is what the two of them made at the market's rate of the day, and older
+       purchases of the currency sold have no say in it (the user asked for this). What those had
+       cost more or less is no profit of the deal; it goes to stock, a line of the balance sheet.
+       Dollars of such a deal that are sold or exchanged after all make their profit there: that
+       part of the sale falls back to what its own currency had cost. */
+    const rounds = new Map(), sales = new Map(rows.filter(t => t.side === 'sell').map(t => [t.n, t])), spent = new Map(), plain = new Map(), gone = new Map();
+    rows.forEach(t => (t.from || []).forEach(l => gone.set(l.n, (gone.get(l.n) || 0) + l.qty)));
+    let stock = 0;
+    rows.filter(t => t.side === 'buy' && t.back && t.par && sales.has(t.back)).forEach(buy => {
+      const sale = sales.get(buy.back), left = sale.total - (spent.get(sale.n) || 0), used = Math.min(buy.total, left), g = used > 0 ? round(sale, buy, used) : null;
+      if (!g) return;
+      spent.set(sale.n, (spent.get(sale.n) || 0) + used);
+      const keep = Math.max(0, 1 - (gone.get(buy.n) || 0) / buy.amount), share = used / sale.total * keep, made = clean(g.toman * keep);
+      if (!plain.has(sale.n)) plain.set(sale.n, sale.profit);
+      const was = plain.get(sale.n), x = Object.assign(g, { sale, buy, keep, share, made, counted: false });
+      rounds.set(buy.n, x);
+      if (was === null ? share < 0.999 : share <= 0) return;
+      const more = was === null ? made : clean(made - was * share);
+      if (was === null) { missing--; sale.profit = 0; stock = clean(stock + sale.total - sale.from.reduce((a, l) => a + l.qty * l.rate, 0)); }
+      x.counted = true; sale.own = Math.max(0, (sale.own === undefined ? 1 : sale.own) - share); sale.rounds = (sale.rounds || []).concat(x);
+      sale.profit = clean(sale.profit + more); earn(sale.cur, more); stock = clean(stock - more);
+    });
+    // The purchases that gave the goods show only the part of the profit that is still theirs.
+    rows.forEach(t => { if (t.out) t.out.forEach(o => { const s = sales.get(o.n); if (s && s.own !== undefined) o.profit = clean(o.profit * s.own); }); });
+    ALL_IDS.forEach(id => { cash[id].qty = clean(cash[id].qty + old[id]); cash[id].old = old[id]; cash[id].last = last[id]; });
+    return { cash, log, lots, rows, moves, rounds, stock, profit, expense, net: clean(profit - expense), missing, unpriced };
   }
 
   // The lots a sale could come out of: those of its currency at its place in the ledger, newest first.
@@ -474,7 +499,7 @@
       if (t.side === 'sell') { plus(of(t.cur), 'sold', t.amount); plus(of(t.cur), 'got', t.total); }
     });
     const from = new Set(rows.filter(t => t.side === 'buy').map(t => t.n));
-    c.rows.forEach(t => { if (t.side === 'sell' && t.profit !== null) (t.from || []).forEach(l => { if (from.has(l.n)) plus(out, 'supplied', l.qty * (t.total / t.amount - l.rate)); }); });
+    c.rows.forEach(t => { if (t.side === 'sell' && t.profit !== null) (t.from || []).forEach(l => { if (from.has(l.n)) plus(out, 'supplied', (t.own === undefined ? 1 : t.own) * l.qty * (t.total / t.amount - l.rate)); }); if (t.rounds) t.rounds.forEach(x => { if (from.has(x.buy.n)) plus(out, 'supplied', x.made); }); });
     let paid = 0, waited = 0;
     ALL_IDS.forEach(id => {
       const list = p.lines.filter(l => l.delta[id]).map(l => [l.date, l.delta[id]]);
@@ -588,7 +613,7 @@
     const start = clean(state.opening.IRT + CUR_IDS.reduce((a, id) => a + state.opening[id].qty * state.opening[id].rate, 0) + ALL_IDS.reduce((a, id) => a + c.cash[id].old * priceOf(state, c, id), 0));
     const added = clean(c.moves.reduce((a, m) => a + (m.value || 0), 0));
     const revalued = clean(CUR_IDS.reduce((a, id) => a + (c.cash[id].qty - c.cash[id].old) * (priceOf(state, c, id) - c.cash[id].avg), 0));
-    return { cash, owed, owe, cashSum: sum(cash), owedSum: sum(owed), oweSum: sum(owe), total, start, added, net: c.net, revalued, off: clean(total - start - added - c.net - revalued) };
+    return { cash, owed, owe, cashSum: sum(cash), owedSum: sum(owed), oweSum: sum(owe), total, start, added, net: c.net, stock: c.stock, revalued, off: clean(total - start - added - c.net - c.stock - revalued) };
   }
 
   // Letters that are often mixed up count as the same, and so do marks and spaces.
@@ -613,12 +638,12 @@
      rates make a rate between the currencies, eff: what one of the dearer came to in the cheaper.
      Against the market's own (par) that shows what the round was worth: whoever sells lira at
      5890 and buys dollars at 298000 got them at 50.59 lira; with a market of 51.3 each brought
-     0.71 lira. Only as much of the sale counts as this purchase used. It says how good the round
-     was; the ledger's own profit comes from costs, so the two are never added up. */
-  function round(sale, buy) {
+     0.71 lira. Only as much of either counts as the other covers. compute() makes it the profit
+     of the sale. */
+  function round(sale, buy, used) {
     if (!sale || !buy || sale.side !== 'sell' || buy.side !== 'buy' || sale.cur === buy.cur) return null;
     const got = tomanOf(buy) / buy.amount, gave = tomanOf(sale) / sale.amount, bought = got >= gave, base = bought ? buy.cur : sale.cur, quote = bought ? sale.cur : buy.cur;
-    const eff = bought ? got / gave : gave / got, size = bought ? buy.amount : tomanOf(buy) / gave, par = buy.par || 0, gain = par ? clean(size * (bought ? par - eff : eff - par)) : null;
+    const eff = bought ? got / gave : gave / got, part = (used === undefined ? Math.min(tomanOf(buy), tomanOf(sale)) : used) / tomanOf(buy), size = (bought ? buy.amount : tomanOf(buy) / gave) * part, par = buy.par || 0, gain = par ? clean(size * (bought ? par - eff : eff - par)) : null;
     return { base, quote, bought, eff, par, gain, inBase: par ? clean(gain / par) : null, toman: par ? clean(gain * Math.min(got, gave)) : null };
   }
   // Between two currencies on the world market: how much of quote one of base is; 0 when not known.
@@ -725,10 +750,13 @@
      add up to the sales' own; null where the cost is not known. */
   function matched(c, from, to) {
     const by = new Map(c.rows.map(t => [t.n, t])), out = [];
-    c.rows.filter(t => t.side === 'sell' && t.date >= from && t.date <= to).forEach(t => (t.from.length ? t.from : [{ n: 0, qty: t.amount, rate: 0 }]).forEach(l => {
+    c.rows.filter(t => t.side === 'sell' && t.date >= from && t.date <= to).forEach(t => { (t.rounds || []).forEach(x => {
+      const qty = clean(t.amount * x.share);
+      out.push({ sale: t, lot: x.buy.n, date: t.date, cur: t.cur, qty, buyer: t.customer, sold: t.rate, seller: x.buy.customer, paid: x.buy.rate, bought: x.buy.date, profit: x.made, round: x });
+    }); const own = t.own === undefined ? 1 : t.own; if (own > 0.0001) (t.from.length ? t.from : [{ n: 0, qty: t.amount, rate: 0 }]).forEach(l => {
       const b = by.get(l.n);
-      out.push({ sale: t, lot: l.n, date: t.date, cur: t.cur, qty: l.qty, buyer: t.customer, sold: t.rate, seller: b && b.side === 'buy' ? b.customer : '', paid: t.profit === null ? 0 : l.say || l.rate, bought: l.date || '', profit: t.profit === null ? null : clean(l.qty * (t.total / t.amount - l.rate)) });
-    }));
+      out.push({ sale: t, lot: l.n, date: t.date, cur: t.cur, qty: clean(l.qty * own), buyer: t.customer, sold: t.rate, seller: b && b.side === 'buy' ? b.customer : '', paid: t.profit === null ? 0 : l.say || l.rate, bought: l.date || '', profit: t.profit === null ? null : clean(own * l.qty * (t.total / t.amount - l.rate)) });
+    }); });
     return out;
   }
 
