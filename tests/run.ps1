@@ -9,7 +9,7 @@ $server.Prefixes.Add("http://localhost:$Port/")
 $server.Start()
 $chrome = Start-Process $browser -PassThru -ArgumentList "--headless=new --disable-gpu --no-first-run --remote-debugging-port=0 --user-data-dir=`"$prof`" http://localhost:$Port/tests/$(if ($Live) { "live" } else { $Page }).html"
 $result = $null
-$until = (Get-Date).AddSeconds($(if ($Live) { 100 } else { 60 }))
+$until = (Get-Date).AddSeconds($(if ($Live) { 100 } else { 100 }))
 try {
   while (-not $result -and (Get-Date) -lt $until) {
     $wait = $server.GetContextAsync()

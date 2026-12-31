@@ -738,7 +738,8 @@
       const range = (name, title) => `<form data-range="${name}">${dateFields(s[name], title)}</form>`;
       return head(`${T('صورت‌حساب')} · ${esc(x.name)}`, btn('pdf', T('ارسال PDF'), { cls: 'primary', icon: 'share', attrs: k }) + btn('share', T('متن کوتاه'), { attrs: k }) + btn('print', T('چاپ'), { icon: 'print' })) +
         `<div class="stack"><section class="card no-print"><div class="ranges">${range('from', T('از تاریخ'))}${range('to', T('تا تاریخ'))}</div></section>
-        <section class="card"><img class="letterhead" src="${LETTERHEAD}" width="1240" height="400" alt="DANIAL EXCHANGE · صرافی دانیال">${contactHtml()}<p class="muted small">${both(s.from)} – ${both(s.to)}</p><div class="scroll"><table class="statement fold"><thead><tr>${HEAD().map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>
+        <div class="paper" data-key="${esc(key)}"></div>
+        <section class="card"><p class="muted small">${both(s.from)} – ${both(s.to)}</p><div class="scroll"><table class="statement fold"><thead><tr>${HEAD().map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>
         <tr><td></td><td>${T('مانده قبلی')}</td><td></td><td></td><td>${owing(s.open).map(esc).join('<br>')}</td></tr>
         ${s.lines.map(l => `<tr><td>${date(l.date)}${lang === 'tr' ? '' : `<br><span class="small muted">${greg(l.date)}</span>`}</td><td>${esc(describe(l, key))}</td><td>${cells(l.delta).filter(id => l.delta[id] > 0).map(id => plainMoney(l.delta[id], id)).join('<br>')}</td><td>${cells(l.delta).filter(id => l.delta[id] < 0).map(id => plainMoney(-l.delta[id], id)).join('<br>')}</td><td>${owing(l.after).map(esc).join('<br>')}</td></tr>`).join('')}</tbody></table></div>
         <p><b>${T('مانده نهایی')}:</b> ${owing(s.close).map(esc).join(' · ')}</p></section></div>`;
@@ -802,7 +803,7 @@
           <div class="actions tools wrap">${btn('backup', T('گرفتن پشتیبان'), { cls: 'primary' })}${btn('restore', T('برگرداندن پشتیبان'))}</div>
           <div class="actions tools wrap">${btn('csv', T('اکسل معاملات'), { attrs: 'data-list="trades"' })}${btn('csv', T('اکسل فیش‌ها'), { attrs: 'data-list="receipts"' })}${btn('csv', T('اکسل صندوق'), { attrs: 'data-list="moves"' })}</div>
           <input type="file" id="file" accept=".json,application/json" hidden></div></section>
-        <section class="card"><header><h2>${T('سربرگ صورت‌حساب')}</h2></header><form id="contact" class="stack" novalidate><p class="muted">${T('زیر لوگو در صورت‌حساب مشتری نوشته می‌شود. خانه خالی نمی‌آید.')}</p>${['phone', 'whatsapp', 'address'].map(n => field({ phone: T('تلفن'), whatsapp: T('واتساپ'), address: T('نشانی') }[n], n, (state.contact || {})[n], `dir="ltr" maxlength="${n === 'address' ? 100 : 40}"`)).join('')}<div><button class="btn primary">${T('ذخیره')}</button></div></form></section>
+        <section class="card"><header><h2>${T('تلفن و نشانی روی صورت‌حساب و فیش')}</h2></header><form id="contact" class="stack" novalidate><p class="muted">${T('پایین صورت‌حساب و فیش مشتری نوشته می‌شود. خانه خالی نمی‌آید.')}</p>${['phone', 'whatsapp', 'address'].map(n => field({ phone: T('تلفن'), whatsapp: T('واتساپ'), address: T('نشانی') }[n], n, (state.contact || {})[n], `dir="ltr" maxlength="${n === 'address' ? 100 : 40}"`)).join('')}<div><button class="btn primary">${T('ذخیره')}</button></div></form></section>
         <section class="card"><header><h2>${T('موجودی اول')}</h2></header><form id="opening" class="stack" novalidate>
           <p class="muted">${T('موجودی و نرخ خرید قبل از اولین معامله.')}</p>
           <label class="field"><span>${T('موجودی {0}', T('تومان'))}</span><input class="n" inputmode="decimal" name="IRT" value="${val(o.IRT)}"></label>
@@ -985,7 +986,7 @@
     if ($('#version')) fillVersion();
     view.querySelectorAll('[data-top]').forEach(el => { el.style.top = el.dataset.top + '%'; if (el.dataset.height) el.style.height = el.dataset.height + '%'; });
     view.querySelectorAll('[data-width]').forEach(el => { el.style.width = el.dataset.width + '%'; });
-    if ($('.letterhead')) fillCard();
+    if ($('.paper')) drawn = fillPaper();
     if ($('.docs')) fillDocs();
     const part = $('.ptabs [aria-current]');
     if (part) part.scrollIntoView({ block: 'nearest', inline: 'center' });
@@ -1179,7 +1180,7 @@
       ${staff ? `<input type="hidden" name="rate" value="${exact(x.rate)}">` : field(T('نرخ تومانی ارزی که می‌دهم (اختیاری)'), 'rate', exact(x.rate), N)}`}
       ${whenSeg('when', item)}${places()}${dateFields(x.date, T('تاریخ'))}
       ${extra(item && { ref: item.ref, note: item.note, photo: item.photo }, `<div class="pair">${field(T('۴ رقم آخر رسید (اختیاری)'), 'ref', digits(x.ref || ''), 'class="n" inputmode="numeric" maxlength="4"')}${field(T('توضیح'), 'note', x.note, 'maxlength="200"')}</div>${photoField(item)}`, T('رسید، توضیح، عکس'))}<p class="error" role="alert"></p>
-      <div class="actions"><button class="btn primary">${T('ذخیره')}</button>${item ? dropButton(item, 'trade') : ''}</div></form>`);
+      <div class="actions${item ? ' wrap' : ''}"><button class="btn primary">${T('ذخیره')}</button>${item ? dropButton(item, 'trade') : ''}</div></form>`);
     previewSwap();
     if (!item) dialog.querySelector('[name=amount]').focus();
   }
@@ -1204,7 +1205,7 @@
       <div class="sum" id="sum"></div>
       ${whenSeg('when', item)}<details class="more"${item && (item.ref || item.place || item.place2 || item.note || item.photo) ? ' open' : ''}><summary>${T('رسید، شهر، عکس، توضیح')}</summary><div class="pair">${city('<span id="city1"></span>', 'place', item && placeOf(item, base))}${city('<span id="city2"></span>', 'place2', item && placeOf(item, quote))}</div><div class="pair">${field(T('۴ رقم آخر رسید'), 'ref', digits((item && item.ref) || ''), 'class="n" inputmode="numeric" maxlength="4"')}${field(T('توضیح'), 'note', item && item.note, 'maxlength="200"')}</div>${photoField(item)}</details>${places()}
       ${dateFields(item ? item.date : L.today(), T('تاریخ'))}<p class="error" role="alert"></p>
-      <div class="actions"><button class="btn primary">${T('ذخیره')}</button>${item ? dropButton(item, 'trade') : ''}</div></form>`);
+      <div class="actions${item ? ' wrap' : ''}"><button class="btn primary">${T('ذخیره')}</button>${item ? dropButton(item, 'trade') : ''}</div></form>`);
     previewParity();
     if (!item) dialog.querySelector('[name=size]').focus();
   }
@@ -1255,7 +1256,7 @@
     if (at >= 0) L.moveReceipts(next, next.trades[at], item);
     if (at >= 0) next.trades[at] = Object.assign(item, { n }); else { next.seq = n; next.trades.push(Object.assign(item, { n })); }
     if (!commit(next)) return;
-    pref(PARITY, JSON.stringify({ base, quote, by: item.fx.by })); savePicture(item); dialog.close(); render(true); toast(T('ذخیره شد'));
+    pref(PARITY, JSON.stringify({ base, quote, by: item.fx.by })); savePicture(item); dialog.close(); render(true); savedWith(T('ذخیره شد'), 'trade', item);
   }
 
   function readDeal(form) {
@@ -1312,7 +1313,7 @@
     extras(item, next.trades[at]);
     if (at >= 0) L.moveReceipts(next, next.trades[at], item);
     if (at >= 0) next.trades[at] = Object.assign(item, { n }); else { next.seq = n; next.trades.push(Object.assign(item, { n })); }
-    if (commit(next)) { savePicture(item); dialog.close(); render(true); toast(T('ذخیره شد')); }
+    if (commit(next)) { savePicture(item); dialog.close(); render(true); savedWith(T('ذخیره شد'), 'trade', item); }
   }
 
   /* ---------- the user's own accounts ---------- */
@@ -1683,7 +1684,7 @@
   const quickButton = (cls, name) => (staff ? '' : `<button type="button" class="btn ${cls}" data-act="quick"${name ? ` data-name="${esc(name)}"` : ''}>${icon(ICON.bolt)}${cls === 'quickcard' ? `<span><b>${T('خرید و فروش سریع')}</b><small>${T('خرید، فروش، دریافت و پرداخت در یک جا')}</small></span>` : T('سریع')}</button>`);
 
   // Expenses and the like are simply deleted; a trade or a receipt may also just leave the lists.
-  const dropButton = (item, kind) => { const at = { cls: 'danger', attrs: `data-kind="${kind}" data-n="${item.n}"` }; return kind === 'move' ? btn('delete', T('حذف'), at) : (item.hidden ? btn('unhide', T('برگردان به لیست'), { attrs: at.attrs }) : '') + btn('remove', T('حذف'), at); };
+  const dropButton = (item, kind) => { const at = { cls: 'danger', attrs: `data-kind="${kind}" data-n="${item.n}"` }; return kind === 'move' ? btn('delete', T('حذف'), at) : (partiesOf(item).length ? btn('slip', T('فرستادن فیش'), { icon: 'share', attrs: at.attrs }) : '') + (item.hidden ? btn('unhide', T('برگردان به لیست'), { attrs: at.attrs }) : '') + btn('remove', T('حذف'), at); };
   /* Taking an entry out: off the lists only, with every balance as it was, or away for good. It
      says what each customer's balance would become, so that the choice is an informed one. */
   function askRemove(kind, n) {
@@ -1727,7 +1728,7 @@
       ${kind === 'trade' && item ? salesOf(item) : ''}
       ${kind === 'move' ? field(T('بابت'), 'note', x.note, 'maxlength="200"') : ''}${dateFields(x.date, T('تاریخ'))}
       ${extra(item, `<div id="where">${where}</div>${kind === 'move' ? '' : `<div class="pair">${field(T('۴ رقم آخر رسید (اختیاری)'), 'ref', digits(x.ref || ''), 'class="n" inputmode="numeric" maxlength="4"')}${field(T('توضیح'), 'note', x.note, 'maxlength="200"')}</div>`}${photoField(item)}`)}<p class="error" role="alert"></p>
-      <div class="actions"><button class="btn primary">${T('ذخیره')}</button>${item ? dropButton(item, kind) : ''}</div></form>`);
+      <div class="actions${item ? ' wrap' : ''}"><button class="btn primary">${T('ذخیره')}</button>${item ? dropButton(item, kind) : ''}</div></form>`);
     if (kind === 'trade') preview();
     if (kind === 'receipt') paintTwin();
     showWhere(); showGold();
@@ -1920,7 +1921,7 @@
     }
     if (!commit(next)) return;
     savePicture(item);
-    dialog.close(); render(true); toast(other ? T(mate ? 'هر دو فیش عوض شد' : 'دو فیش ثبت شد') : T('ذخیره شد'));
+    dialog.close(); render(true); if (kind === 'move') toast(T('ذخیره شد')); else savedWith(other ? T(mate ? 'هر دو فیش عوض شد' : 'دو فیش ثبت شد') : T('ذخیره شد'), kind, item);
   }
 
   function openPerson(key) {
@@ -2135,25 +2136,86 @@
     }
     return `${x.side === 'buy' ? T('خرید از شما: {0}', m(x.amount, x.cur)) : T('فروش به شما: {0}', m(x.amount, x.cur))} × ${fmt(x.rate)}${end(x.settled)}`;
   }
-  // The logo on top of what customers get. The reports for the user go without it.
+  // The logo on what customers get. The reports for the user go without it.
   const LETTERHEAD = 'icons/letterhead.png';
-  // The numbers and the address under it, as lines. They live in the account, not in this public code.
-  function contactLines() {
-    const o = state.contact || {}, sign = (icon, text) => (text ? [{ icon, text, path: ICON[icon] }] : []);
-    return [sign('phone', o.phone).concat(sign('chat', o.whatsapp)), sign('pin', o.address)].filter(l => l.length);
+  // The numbers and the address at its foot. They live in the account, not in this public code.
+  const contactOf = () => [['phone', 'phone'], ['chat', 'whatsapp'], ['pin', 'address']].map(([icon, k]) => ({ icon, text: (state.contact || {})[k] || '' })).filter(x => x.text);
+  const paperOf = o => Object.assign({ rtl: lang !== 'tr', thanks: T('از اعتماد شما سپاسگزاریم.'), contact: contactOf() }, o);
+  // Balances the way the customer reads them.
+  const owedBy = o => { const ids = L.ALL_IDS.filter(id => o[id]); return ids.length ? ids.map(id => ({ id, label: o[id] > 0 ? T('بدهی شما') : T('طلب شما'), tone: o[id] > 0 ? 'bad' : 'good', amount: plainMoney(Math.abs(o[id]), id) })) : [{ label: T('تسویه شده'), tone: 'good', amount: '' }]; };
+  const inLine = b => ({ s: [b.label, b.amount].filter(Boolean).join(' '), tone: b.tone });
+  function statementDoc(key) {
+    const d = data(), x = d.people.find(p => p.key === key), s = account(d.c, key), file = state.people.find(p => L.nameKey(p.name) === key) || {}, now = L.today(), close = owedBy(s.close);
+    const part = (o, f) => { const ids = L.ALL_IDS.filter(id => o[id] * f > 0); return ids.length ? ids.map(id => plainMoney(Math.abs(o[id]), id)) : ['']; };
+    return paperOf({
+      title: T('صورت‌حساب'), latin: 'STATEMENT', top: [[T('تاریخ صدور'), date(now)]].concat(greg(now) ? [[T('میلادی'), greg(now)]] : []), period: `${date(s.from)} – ${date(s.to)}`,
+      toLabel: T('برای'), to: x.name, toLines: [file.city].filter(Boolean),
+      balances: close.map(b => (b.id ? { name: label(b.id), sign: signOf(b.id), label: b.label, tone: b.tone, amount: fmt(tidy(Math.abs(s.close[b.id]), b.id)) } : { name: T('حساب شما'), sign: '✓', label: b.label, tone: b.tone, amount: fmt(0) })),
+      stats: [[fmt(s.lines.reduce((a, l) => a + (l.count || 1), 0)), T('تراکنش')], [fmt(Math.round((Date.parse(s.to) - Date.parse(s.from)) / 864e5) + 1), T('روز')], [fmt(close.filter(b => b.id).length), T('ارز باز')]],
+      listTitle: T('ریز تراکنش‌ها'), head: HEAD(), totalLabel: T('مانده نهایی'), total: close, page: (i, n) => T('صفحه {0} از {1}', fmt(i), fmt(n)),
+      rows: [[[''], T('مانده قبلی'), [''], [''], owedBy(s.open).map(inLine)]].concat(s.lines.map(l => [[date(l.date), greg(l.date)].filter(Boolean), describe(l, key), part(l.delta, 1), part(l.delta, -1), owedBy(l.after).map(inLine)]))
+    });
   }
-  const contactHtml = () => { const l = contactLines(); return l.length ? `<div class="contact" dir="ltr">${l.map(i => `<div>${i.map(x => `<span><i class="${x.icon}">${icon(ICON[x.icon])}</i>${esc(x.text)}</span>`).join('')}</div>`).join('')}</div>` : ''; };
-  // The picture of the whole letterhead, or null while this device does not have it.
-  const cardPicture = async () => { const id = (state.contact || {}).card; try { return id ? await S.getPhoto(id) : null; } catch (e) { return null; } };
-  async function fillCard() {
-    const blob = await cardPicture(), img = $('.letterhead');
-    if (!blob || !img) return;
-    const url = URL.createObjectURL(blob);
-    img.onload = () => URL.revokeObjectURL(url);
-    img.removeAttribute('width'); img.removeAttribute('height'); img.src = url;
-    const text = $('.contact');
-    if (text) text.remove();
+  /* The slip of one trade or receipt, for one of its customers. Like the statement it names no
+     profit, no other customer and no note. */
+  const partiesOf = x => { const seen = new Set(); return [x.customer, x.side === 'deal' ? x.partner : ''].filter(n => { const k = L.nameKey(n); return k && !seen.has(k) && seen.add(k); }); };
+  function slipDoc(kind, x, key) {
+    const m = plainMoney, name = partiesOf(x).find(n => L.nameKey(n) === key) || '', top = { day: [date(x.date), greg(x.date)].filter(Boolean), no: x.ref ? [T('شماره رسید'), digits(x.ref)] : null }, place = (p, t) => (p ? [[t || T('شهر'), p]] : []);
+    if (kind === 'receipt') {
+      const got = x.dir === 'in', line = !staff && L.statement(state, L.compute(state).rows, key, '0000', '9999').lines.find(l => l.kind === 'receipt' && l.item.n === x.n), of = v => { const b = owedBy({ [x.cur]: Math.abs(v) < 0.0005 ? 0 : v })[0]; return inLine(b).s; };
+      const after = line ? line.after[x.cur] || 0 : 0;
+      return paperOf(Object.assign(top, {
+        title: got ? T('رسید دریافت') : T('رسید پرداخت'), latin: got ? 'RECEIPT' : 'PAYMENT', state: { tone: 'good', icon: 'done', title: got ? T('دریافت شد') : T('پرداخت شد'), text: T('این مبلغ در حساب شما ثبت شد.') },
+        saying: got ? T('از شما دریافت کردیم') : T('به شما پرداخت کردیم'), amount: fmt(x.amount), unit: unit(x.cur), words: x.cur === 'IRT' && x.amount >= 1000 ? inWords(x.amount) : '', rows: [[T('مشتری'), name]].concat(place(x.place)),
+        sum: line ? { title: T('حساب {0} شما', label(x.cur)), rows: [[T('مانده قبل'), of(after - line.delta[x.cur])], [T('این رسید'), m(x.amount, x.cur)]], label: T('مانده بعد از این رسید'), value: of(after) } : { title: T('جمع'), rows: [], label: T('این رسید'), value: m(x.amount, x.cur) }
+      }));
+    }
+    const own = x.side !== 'deal' || !key || L.nameKey(x.customer) === key, all = L.legs(x), mine = own ? all.slice(0, 2) : all.slice(2), get = mine.find(l => l.dir === 'out'), give = mine.find(l => l.dir === 'in'), done = own ? x.settled : x.settled2, plain2 = x.side === 'buy' || x.side === 'sell';
+    const wait = x.due && dues().find(t => t.item.n === x.n), left = wait ? wait.legs.filter(l => l.key === key) : [], share = left.length ? left.reduce((a, l) => a + 1 - l.left / l.amount, 0) / left.length : 1, open = left.some(l => l.left > 0);
+    const first = plain2 ? mine[0] : get, last = plain2 ? mine[1] : give, says = l => (l.dir === 'in' ? (done ? T('شما دادید') : T('شما می‌دهید')) : done ? T('شما گرفتید') : T('شما می‌گیرید')), rate = x.fx && (own ? x.fx.buy || x.fx.sell : x.fx.sell);
+    return paperOf(Object.assign(top, {
+      title: T('فیش معامله'), latin: 'EXCHANGE SLIP',
+      state: done ? { tone: 'good', icon: 'done', title: T('تسویه شده'), text: T('داد و گرفت این معامله انجام شده.') } : open ? { tone: 'wait', icon: 'wait', share, title: x.due === L.addDays(x.date, 1) ? T('معامله فردایی') : T('تحویل در روز دیگر'), text: T('تحویل: {0}', both(x.due)) } : { tone: 'info', icon: 'open', title: T('ثبت در حساب'), text: T('این معامله در حساب شما ثبت شد.') },
+      saying: x.side === 'buy' ? T('از شما خریدیم') : x.side === 'sell' ? T('به شما فروختیم') : says(first), amount: fmt(first.amount), unit: unit(first.cur),
+      rows: (name ? [[T('مشتری'), name]] : []).concat(plain2 ? [[T('نرخ هر {0}', unit(x.cur)), `${exact(x.rate)} ${T('تومان')}`]] : rate ? [[T('ریت'), exact(rate)]] : [], plain2 ? place(x.place) : place(x.place, x.place2 ? T('شهر {0}', unit(x.cur)) : '').concat(place(x.place2, T('شهر {0}', unit(x.cur2))))),
+      sum: { title: T('حساب این معامله'), rows: [[says(first), m(first.amount, first.cur)]], label: says(last), value: m(last.amount, last.cur) }
+    }));
   }
+  // The statement as its customer will get it, on its page. Print takes these pictures too.
+  let drawn = null, paperUrls = [];
+  async function fillPaper() {
+    const box = $('.paper'), key = box.dataset.key;
+    try {
+      const pages = await window.Paper.make('statement', statementDoc(key), LETTERHEAD);
+      if (!box.isConnected) return;
+      paperUrls.forEach(u => URL.revokeObjectURL(u));
+      paperUrls = pages.map(p => URL.createObjectURL(new Blob([p.data], { type: 'image/jpeg' })));
+      box.replaceChildren(...paperUrls.map((u, i) => { const img = new Image(pages[i].w, pages[i].h); img.src = u; img.alt = `${T('صورت‌حساب')} · ${T('صفحه {0} از {1}', fmt(i + 1), fmt(pages.length))}`; return img; }));
+      box.nextElementSibling.classList.add('no-print');
+      await Promise.all([...box.children].map(i => i.decode()));
+    } catch (e) { /* the table under it says the same */ }
+  }
+  // A slip is looked at first. It goes out as a picture, which WhatsApp shows at once.
+  let slipReady = null;
+  async function openSlip(kind, n, key) {
+    const x = state[LISTS[kind]].find(y => y.n === n);
+    if (!x) return;
+    const names = partiesOf(x), at = key || L.nameKey(names[0] || '');
+    slipReady = null;
+    show(`<form class="slip">${titleBar(T('فیش مشتری'))}${names.length > 1 ? `<div class="actions wrap">${names.map(v => btn('slip', esc(v), { cls: L.nameKey(v) === at ? 'primary' : '', attrs: `data-kind="${kind}" data-n="${n}" data-key="${esc(L.nameKey(v))}" aria-pressed="${L.nameKey(v) === at}"` })).join('')}</div>` : ''}
+      <div class="slippic" role="status">${T('چند لحظه صبر کنید…')}</div><div class="actions">${btn('slip-send', T('فرستادن فیش'), { cls: 'primary', icon: 'share', attrs: 'disabled' })}${btn('slip-pdf', 'PDF', { attrs: 'disabled' })}</div></form>`);
+    const box = dialog.querySelector('.slippic');
+    try {
+      const pages = await window.Paper.make('slip', slipDoc(kind, x, at), LETTERHEAD);
+      if (!box.isConnected) return;
+      const name = `slip-${x.date}${x.ref ? '-' + x.ref : ''}`, url = URL.createObjectURL(new Blob([pages[0].data], { type: 'image/jpeg' })), img = new Image(pages[0].w, pages[0].h);
+      slipReady = { picture: new File([pages[0].data], name + '.jpg', { type: 'image/jpeg' }), pdf: () => new File([window.Pdf.build(pages)], name + '.pdf', { type: 'application/pdf' }) };
+      img.onload = () => URL.revokeObjectURL(url); img.alt = T('فیش مشتری'); img.src = url; box.replaceChildren(img);
+      dialog.querySelectorAll('[data-act=slip-send], [data-act=slip-pdf]').forEach(b => { b.disabled = false; });
+    } catch (e) { if (box.isConnected) box.textContent = T('فیش ساخته نشد. دوباره امتحان کنید.'); }
+  }
+  // After a save: one touch to the slip of what was just saved.
+  const savedWith = (text, kind, item) => (partiesOf(item).length ? toast(text, T('فرستادن فیش'), () => openSlip(kind, item.n)) : toast(text));
   function saveContact(form) {
     const f = new FormData(form), next = copy();
     next.contact = Object.fromEntries(['phone', 'whatsapp', 'address'].map(n => [n, L.toLatinDigits(f.get(n)).trim()]));
@@ -2162,28 +2224,19 @@
     next.contact.card = ['phone', 'whatsapp', 'address'].every(n => next.contact[n] === (was[n] || '')) ? was.card || '' : '';
     if (commit(next)) { delete form.dataset.dirty; toast(T('ذخیره شد')); if (stale) refresh(); }
   }
-  async function pdf(key) {
-    const d = data(), x = d.people.find(p => p.key === key), s = account(d.c, key), ids = (o, f) => L.ALL_IDS.filter(id => o[id] * f > 0).map(id => plainMoney(Math.abs(o[id]), id));
-    const card = await cardPicture();
-    let url = card ? URL.createObjectURL(card) : '';
-    // One that cannot be drawn must not cost the statement its logo and numbers.
-    if (url && !(await new Promise(ok => { const i = new Image(); i.onload = () => ok(true); i.onerror = () => ok(false); i.src = url; }))) url = '';
-    if (url) setTimeout(() => URL.revokeObjectURL(url), 60000);
-    return savePdf({ picture: url || LETTERHEAD, contact: url ? [] : contactLines(), accent: '#0b1731', title: `${T('صورت‌حساب')} ${x.name}`, lines: [`${both(s.from)} – ${both(s.to)}`], head: HEAD(), widths: [20, 34, 18, 18, 26],
-      rows: [[[''], [T('مانده قبلی')], [''], [''], owing(s.open)]].concat(s.lines.map(l => [[date(l.date), greg(l.date)].filter(Boolean), [describe(l, key)], ids(l.delta, 1).concat(''), ids(l.delta, -1).concat(''), owing(l.after)].map(c => (c.length > 1 ? c.filter(Boolean) : c)))),
-      foot: [`${T('مانده نهایی')}:`].concat(owing(s.close))
-    }, `statement-${s.to}.pdf`);
+  // Hands a file to the phone's share sheet, or saves it where there is none.
+  async function handOver(file, done) {
+    if (navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file] }); return; } catch (e) { if (e.name === 'AbortError') return; } }
+    download(file.name, file, file.type); toast(done);
   }
   let making = false;
-  async function savePdf(doc, name) {
+  async function makePdf(name, build) {
     if (making) return;
     making = true; toast(T('چند لحظه صبر کنید…'));
-    try {
-      const file = new File([await window.Pdf.make(Object.assign({ rtl: lang !== 'tr', page: (i, n) => T('صفحه {0} از {1}', fmt(i), fmt(n)) }, doc))], name, { type: 'application/pdf' });
-      if (navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file] }); return; } catch (e) { if (e.name === 'AbortError') return; } }
-      download(file.name, file, 'application/pdf'); toast(T('فایل PDF ذخیره شد'));
-    } catch (e) { toast(T('PDF ساخته نشد. از دکمه چاپ استفاده کنید.')); } finally { making = false; }
+    try { await handOver(new File([await build()], name, { type: 'application/pdf' }), T('فایل PDF ذخیره شد')); } catch (e) { toast(T('PDF ساخته نشد. از دکمه چاپ استفاده کنید.')); } finally { making = false; }
   }
+  const savePdf = (doc, name) => makePdf(name, () => window.Pdf.make(Object.assign({ rtl: lang !== 'tr', page: (i, n) => T('صفحه {0} از {1}', fmt(i), fmt(n)) }, doc)));
+  const pdf = key => makePdf(`statement-${account(data().c, key).to}.pdf`, async () => window.Pdf.build(await window.Paper.make('statement', statementDoc(key), LETTERHEAD)));
 
   /* ---------- counting the boxes ---------- */
 
@@ -2400,7 +2453,8 @@
     month: b => { let m = month.m + +b.dataset.by, y = month.y; if (m < 1) { m = 12; y--; } if (m > 12) { m = 1; y++; } month = { y, m }; render(true); },
     bar: b => { document.querySelectorAll('.bars button').forEach(x => x.setAttribute('aria-pressed', x === b)); $('#readout').textContent = b.getAttribute('aria-label'); },
     share: b => share(b.dataset.key),
-    print: () => window.print(),
+    print: async () => { if ($('.paper')) await drawn; window.print(); },
+    slip: b => openSlip(b.dataset.kind, +b.dataset.n, b.dataset.key), 'slip-send': () => { if (slipReady) handOver(slipReady.picture, T('عکس فیش ذخیره شد')); }, 'slip-pdf': () => { if (slipReady) handOver(slipReady.pdf(), T('فایل PDF ذخیره شد')); },
     csv: b => csv(b.dataset.list),
     sample,
     backup: () => {
@@ -2537,10 +2591,9 @@
   if (location.hash === '#/quick') { history.replaceState(null, '', '#/'); if (!staff) openPair(); }
   showLock();
   autoRates(); setInterval(() => autoRates(), 60000);
-  cardPicture(); // so that it is here when a statement is made offline
   document.addEventListener('visibilitychange', () => autoRates());
   S.start(changed => {
-    if (changed) { load(); cardPicture(); }
+    if (changed) load();
     if (S.status().phase === 'removed') { if (dialog.open) dialog.close(); render(); toast(T('دسترسی شما به این دفتر قطع شده است.')); return; }
     const line = $('#sync');
     if (changed || (S.status().phase === 'signin' && !view.querySelector('form[data-kind=login]'))) refresh();

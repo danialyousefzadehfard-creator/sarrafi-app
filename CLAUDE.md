@@ -7,6 +7,7 @@ Currency-exchange ledger with a small CRM. Persian (RTL) first, Turkish second. 
 | `core.js` | all calculations, Solar Hijri dates, number parsing, backup validation, CSV. No DOM |
 | `app.js` | pages (`pages.*`), entry forms, click handlers (`actions.*`), account card |
 | `pdf.js` | makes a PDF of a table: drawn on a canvas, no app state |
+| `paper.js` | draws what a customer gets, the statement and the slips, on a canvas; no app state |
 | `sync.js` | this device's storage, sign-in, sync. No DOM |
 | `supabase/` | database table with its access rules, and sign-in settings |
 | `i18n.js` | Turkish texts, keyed by the Persian text in `T('...')`. A missing one fails the tests |
@@ -57,7 +58,7 @@ Rules
 - Boxes show what is in hand; the book quantity, with debts, comes second.
 - Money that goes straight from one customer to another is one form and two receipts, tied by `twin` (each holds the other's `n`): editing one changes both (`mirror`), deleting asks about both. A `twin` that does not point back counts for nothing.
 - The day (`#/day/<date>`) and month reports stand on `matched()`: each sale beside the purchase it came out of. `Pdf.make` takes several tables (`sections`) and draws all pages on one canvas, because phones cannot hold many.
-- `icons/letterhead.png` (the user's logo) heads every statement a customer gets, on screen, in print and in the PDF; the user's own reports go without. The numbers under it are `contact` in the ledger's settings row, never in this repo; its `card` is a picture of the whole letterhead in the private bucket and wins over both. An icon that changes gets a new file name, or installed apps keep the old one.
+- What customers get is drawn by `Paper.make(kind, doc, logo)`, JPEG pages: `statementDoc()` for the statement (on its page, in print, as PDF) and `slipDoc()` for the slip of one trade or receipt (a picture first, because WhatsApp shows it at once). Neither may name a profit, another customer or a note. A deal has a slip for each side. The logo comes from `icons/letterhead.png`; the user's own reports go without. The numbers at the foot are `contact` in the ledger's settings row, never in this repo (`card` there is an old picture, no longer used). An icon that changes gets a new file name, or installed apps keep the old one.
 - A customer's file is `FILE` in app.js (five tabs, `#/c/<key>/<tab>`) on top of `profile()` in core.js. `supplied` is profit made on what was bought from them: already in the total, never added to it. `aging()` is first in, first out. Fields of the file: `details()` in core.js; `docs` are picture ids like `photo`. The credit limit warns, never blocks.
 - The recovery code replaces email recovery (there is no mail server). The server keeps only its hash; it works once.
 - Server functions: `supabase functions deploy <name> --no-verify-jwt --use-api`.

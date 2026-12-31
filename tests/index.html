@@ -226,7 +226,7 @@ const throws=f=>{try{f();return false}catch(e){return true}};
  { F.users['big@b.co']='12345678'; const R=F.rows['big@b.co']={}; for(let i=1;i<=2300;i++)R['trades/n'+i]={id:'trades/n'+i,data:TR1(i,i),rev:i}; click('[data-act=signout]'); click('#yes'); await wait(30); fill('big@b.co','12345678'); click('#account [value=in]'); await wait(700); eq('more than one page',data().trades.length,2300); }
  localStorage.clear(); }
  eq('page errors',errs,0);
- const reg=await navigator.serviceWorker.ready; eq('service worker',!!reg.active,true); const ks=await caches.keys(); eq('all files cached',(await (await caches.open(ks[0])).keys()).length,15);
+ const reg=await navigator.serviceWorker.ready; eq('service worker',!!reg.active,true); const ks=await caches.keys(); eq('all files cached',(await (await caches.open(ks[0])).keys()).length,16);
  }catch(x){bad++;out.push('EXCEPTION '+x.stack);} 
  await fetch('/__result',{method:'POST',body:`${bad?bad+' FAILED':'ALL PASSED'} (${out.length})\n`+out.join('\n')}); })();
 </script>

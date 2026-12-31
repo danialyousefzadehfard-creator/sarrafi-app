@@ -1,6 +1,6 @@
 /* Change VERSION with every release: that is what makes installed apps update. */
-const PREFIX = 'sarrafi-ledger-', VERSION = PREFIX + 'v44';
-const FILES = ['./', 'app.css', 'core.js', 'i18n.js', 'sync.js', 'pdf.js', 'app.js', 'manifest.webmanifest', 'fonts/Vazirmatn.woff2', 'icons/danial-180.png', 'icons/danial-192.png', 'icons/danial-512.png', 'icons/danial-mask-512.png', 'icons/letterhead.png', 'icons/bar.png'];
+const PREFIX = 'sarrafi-ledger-', VERSION = PREFIX + 'v45';
+const FILES = ['./', 'app.css', 'core.js', 'i18n.js', 'sync.js', 'pdf.js', 'paper.js', 'app.js', 'manifest.webmanifest', 'fonts/Vazirmatn.woff2', 'icons/danial-180.png', 'icons/danial-192.png', 'icons/danial-512.png', 'icons/danial-mask-512.png', 'icons/letterhead.png', 'icons/bar.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(VERSION).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))));
