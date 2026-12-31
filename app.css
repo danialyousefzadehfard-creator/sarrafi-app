@@ -275,7 +275,7 @@ dialog .title h2 { font-size: 18px; }
 .countrow { display: grid; grid-template-columns: minmax(0, 1fr) 118px; gap: var(--s3); align-items: end; } .countrow output { min-height: 44px; display: grid; align-items: center; font-weight: 650; font-size: 14px; }
 .countrow .good { color: var(--success); } .countrow .bad { color: var(--danger); } .countrow .warn { color: var(--warning); }
 @media (min-width: 900px) { .sets { display: block; columns: 2; column-gap: var(--s4); } .sets > .card { break-inside: avoid; margin-bottom: var(--s4); } .sets > section:has(#opening) { column-span: all; } #opening .pair { max-width: 640px; } #opening > .field { max-width: 640px; } }
-.sets > .card { scroll-margin-top: 64px; }
+.sets > .card { scroll-margin-top: 64px; } .verline { align-items: center; }
 #lock { width: 100vw; height: 100vh; height: 100dvh; max-width: none; max-height: none; margin: 0; border: 0; border-radius: 0; padding: 24px; background: var(--background); color: var(--text); } #lock::backdrop { background: var(--background); }
 #lock form { max-width: 340px; margin: 12vh auto 0; display: grid; gap: 14px; justify-items: stretch; text-align: center; } #lock img { justify-self: center; border-radius: 16px; } #lock .field { text-align: start; }
 .code { background: var(--sunk); border: 1px dashed var(--border-strong); border-radius: var(--r-md); padding: 16px; text-align: center; font-size: 19px; font-weight: 700; letter-spacing: .06em; white-space: normal; overflow-wrap: anywhere; user-select: all; }

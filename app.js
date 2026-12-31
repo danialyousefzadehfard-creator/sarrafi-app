@@ -768,7 +768,8 @@
       const radio = (name, list, v) => `<div class="seg">${list.map(([k, n]) => `<label><input type="radio" name="${name}" value="${k}" ${v === k ? 'checked' : ''}><span>${n}</span></label>`).join('')}</div>`;
       return head(staff ? T('تنظیمات') : T('تنظیمات و پشتیبان')) + `<div class="stack sets">
         <section class="card"><header><h2>${T('زبان و ظاهر')}</h2></header><div class="stack">${radio('lang', [['fa', 'فارسی'], ['tr', 'Türkçe']], lang)}${radio('theme', [['auto', T('خودکار')], ['light', T('روشن')], ['dark', T('تیره')]], theme)}
-          ${installEvent ? `<div>${btn('install', T('نصب روی این دستگاه'))}</div>` : `<p class="muted small">${T('برای نصب: در کروم از منوی مرورگر «نصب برنامه»، و در آیفون از دکمه اشتراک‌گذاری سافاری «Add to Home Screen» را بزنید.')}</p>`}</div></section>
+          ${installEvent ? `<div>${btn('install', T('نصب روی این دستگاه'))}</div>` : `<p class="muted small">${T('برای نصب: در کروم از منوی مرورگر «نصب برنامه»، و در آیفون از دکمه اشتراک‌گذاری سافاری «Add to Home Screen» را بزنید.')}</p>`}
+          <div class="actions wrap verline">${btn('update', T('بررسی نسخه تازه'))}<span class="small muted" id="version"></span></div></div></section>
         <section class="card"><header><h2>${T('قفل برنامه')}</h2></header><p class="muted">${lockData() ? T('روشن است.') : T('با یک رمز کوتاه، کسی که گوشی شما را بردارد حساب‌ها را نمی‌بیند.')}</p><div class="actions tools wrap">${btn('lock-set', lockData() ? T('عوض کردن رمز قفل') : T('گذاشتن قفل'))}${lockData() ? btn('lock-off', T('برداشتن قفل'), { cls: 'danger' }) : ''}</div></section>
         ${accountCard()}${staff ? '</div>' : `${staffCard()}
         <section class="card" id="backup-card"><header><h2>${T('پشتیبان')}</h2></header><div class="stack">
@@ -957,6 +958,7 @@
     view.innerHTML = html();
     fold(view);
     if ($('#staff')) fillStaff();
+    if ($('#version')) fillVersion();
     view.querySelectorAll('[data-top]').forEach(el => { el.style.top = el.dataset.top + '%'; if (el.dataset.height) el.style.height = el.dataset.height + '%'; });
     view.querySelectorAll('[data-width]').forEach(el => { el.style.width = el.dataset.width + '%'; });
     if ($('.letterhead')) fillCard();
@@ -970,6 +972,15 @@
     const names = data().people.map(c => c.name);
     $('#names').innerHTML = [...new Set(names.concat(staff ? S.status().names : []))].map(n => `<option value="${esc(n)}">`).join('');
     if (!keepScroll) { const to = here === 'settings' && PARTS[part2] && $(PARTS[part2]); if (to) to.scrollIntoView(); else window.scrollTo(0, 0); }
+  }
+
+  // The version on this device is the name of its store of files.
+  let swReg = null;
+  async function fillVersion() {
+    let v = '';
+    try { v = (await caches.keys()).map(k => (/^sarrafi-ledger-v(\d+)$/.exec(k) || [])[1]).filter(Boolean).sort((a, b) => a - b)[0] || ''; } catch (e) { /* no store here */ }
+    const el = $('#version');
+    if (el) el.textContent = v ? T('نسخه {0}', fmt(+v)) : '';
   }
 
   function setTheme() {
@@ -2251,6 +2262,17 @@
     'books-open': () => confirmBox(T('باز کردن حساب‌ها'), T('معامله‌ها و فیش‌های روزهای بسته دوباره قابل تغییر می‌شود.'), T('باز کردن'), () => { const next = copy(); next.closed = ''; if (commit(next)) render(true); }), 'month-pdf': () => monthPdf(),
     'lock-set': () => openLock(), 'lock-off': () => confirmBox(T('برداشتن قفل'), T('برنامه بدون رمز باز می‌شود.'), T('برداشتن قفل'), () => { localStorage.removeItem(LOCK); render(true); }),
     'lock-forgot': () => showLock(true), 'lock-back': () => showLock(),
+    // Looks for a new version at once; a found one starts by itself, as in the code at the end.
+    update: async () => {
+      if (!swReg) { toast(T('به سرور وصل نشد. اینترنت را ببینید و دوباره بزنید.')); return; }
+      toast(T('در حال بررسی…'));
+      try { await swReg.update(); } catch (e) { toast(T('به سرور وصل نشد. اینترنت را ببینید و دوباره بزنید.')); return; }
+      const w = swReg.installing || swReg.waiting;
+      if (!w) { toast(T('آخرین نسخه را دارید.')); return; }
+      toast(T('نسخه تازه در حال دانلود است…'));
+      if (w.state === 'installed') w.postMessage('activate');
+      else w.addEventListener('statechange', () => { if (w.state === 'redundant') toast(T('دانلود کامل نشد. اینترنت را ببینید و دوباره بزنید.')); });
+    },
     new: b => { const x = b.dataset, preset = {}; if (x.name) preset.customer = x.name; if (x.cur) preset.cur = x.cur; if (x.dir) preset.dir = x.dir; if (x.amount) preset.amount = +x.amount; if (x.side) preset.side = x.side; if (x.bank !== undefined) preset.bank = x.bank; if (x.lot) preset.lot = +x.lot; if (x.with) preset.with = +x.with; if (x.back) Object.assign(preset, { back: +x.back, unit: 'toman' }); openForm(x.kind || 'trade', null, preset); },
     edit: b => { const x = state[LISTS[b.dataset.kind]].find(y => y.n === +b.dataset.n); if (x) openForm(b.dataset.kind, x); },
     person: b => openPerson(b.dataset.key),
@@ -2473,13 +2495,16 @@
     const reload = () => { if (calm()) location.reload(); else setTimeout(reload, 2000); };
     navigator.serviceWorker.addEventListener('controllerchange', () => { if (had) reload(); });
     navigator.serviceWorker.register('sw.js').then(reg => {
+      swReg = reg;
       if (reg.waiting && had) offer(reg.waiting);
       reg.addEventListener('updatefound', () => { const w = reg.installing; w.addEventListener('statechange', () => { if (w.state === 'installed' && had) offer(w); }); });
       // An app on the home screen may stay open for days: look again whenever it comes back.
       let last = Date.now();
+      const look = () => { last = Date.now(); reg.update().catch(() => { /* offline */ }); };
       // After a form is closed, once its picture has had time to be stored.
       dialog.addEventListener('close', () => { if (ready) setTimeout(() => { if (calm()) start(ready); }, 3000); });
-      document.addEventListener('visibilitychange', () => { if (ready && calm()) start(ready); else if (!document.hidden && Date.now() - last > 600000) { last = Date.now(); reg.update().catch(() => { /* offline */ }); } });
+      document.addEventListener('visibilitychange', () => { if (ready && calm()) start(ready); else if (!document.hidden && Date.now() - last > 60000) look(); });
+      window.addEventListener('online', look); setInterval(look, 1800000);
     }).catch(() => { /* the app still works, only not offline */ });
   }
 
