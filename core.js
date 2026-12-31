@@ -132,7 +132,28 @@
   // Nobody pays a part of a toman, so a trade comes to whole ones; what is left of less than one
   // would keep a paid account open for good.
   const tomanOf = x => x.toman || (x.amount * x.rate < 1 ? clean(x.amount * x.rate) : Math.round(x.amount * x.rate));
-  function amountFor(toman, rate, id) { const k = id === 'GOLD' || id === 'COIN' ? 1000 : 100; return Math.round(toman / rate * k) / k; }
+  /* Every amount of money is a whole number, half and more going up: the user wants no fractions in
+     trades or balances. Gold and coins keep three digits, for a tenth of a gram is a lot of money.
+     Less than half of one stays as written, or it would become nothing. */
+  const FINE = ['GOLD', 'COIN'];
+  function wholeOf(x, id) { return FINE.includes(id) ? Math.round(x * 1000) / 1000 || x : Math.sign(x) * Math.round(clean(Math.abs(x))) || x; }
+  const amountFor = (toman, rate, id) => wholeOf(toman / rate, id);
+  /* Makes the amounts of a ledger whole, in place. What a trade came to in toman was really paid, so
+     it stays as it was. Reading saved data goes through here: old entries need no rewriting. */
+  function wholeAll(s) {
+    s.trades.forEach(x => {
+      const a = wholeOf(x.amount, x.cur);
+      if (a !== x.amount && (x.side === 'buy' || x.side === 'sell')) x.toman = tomanOf(x);
+      x.amount = a;
+      ['amount2', 'amount3'].forEach(k => { if (x[k]) x[k] = wholeOf(x[k], x.cur2); });
+    });
+    s.receipts.concat(s.moves).forEach(x => { x.amount = wholeOf(x.amount, x.cur); });
+    s.opening.IRT = wholeOf(s.opening.IRT, 'IRT');
+    CUR_IDS.forEach(id => { s.opening[id].qty = wholeOf(s.opening[id].qty, id); });
+    s.people.forEach(p => Object.keys(p.debts || {}).forEach(id => { p.debts[id] = wholeOf(p.debts[id], id); }));
+    s.counts.forEach(x => Object.keys(x.items).forEach(id => { const i = x.items[id]; i.real = wholeOf(i.real, id); i.book = wholeOf(i.book, id); }));
+    return s;
+  }
 
   const OPENING = -1; // the lot of the opening balance
   const inOrder = (a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.n - b.n);
@@ -735,7 +756,7 @@
      completed later. */
   function parityTrade({ base, quote, by, size, buy, sell, seller, buyer }) {
     const inBase = by === 'base', other = inBase ? quote : base, cur = inBase ? base : quote, fx = { base, by, buy, sell };
-    const at = rate => (inBase ? Math.round(size * rate * (other === 'GOLD' || other === 'COIN' ? 1000 : 100)) / (other === 'GOLD' || other === 'COIN' ? 1000 : 100) : amountFor(size, rate, other));
+    const at = rate => wholeOf(inBase ? size * rate : size / rate, other);
     if (buy && sell) return { side: 'deal', dir: inBase ? 'in' : 'out', cur, amount: size, cur2: other, amount2: at(buy), amount3: at(sell), customer: seller, partner: buyer, rate: 0, fx };
     const b = inBase ? size : at(buy || sell), q = inBase ? at(buy || sell) : size;
     return Object.assign({ side: 'swap', rate: 0, customer: buy ? seller : buyer, fx }, buy ? { cur: quote, amount: q, cur2: base, amount2: b } : { cur: base, amount: b, cur2: quote, amount2: q });
@@ -896,7 +917,7 @@
       const f = x.fx, ok = v => typeof v === 'number' && isFinite(v) && v >= 0;
       return { fx: ['swap', 'deal'].includes(x.side) && f && typeof f === 'object' && x.cur !== x.cur2 && [x.cur, x.cur2].includes(f.base) && ok(f.buy) && ok(f.sell) && f.buy + f.sell > 0 ? { base: f.base, by: f.by === 'quote' ? 'quote' : 'base', buy: f.buy, sell: f.sell } : null };
     };
-    read(data.trades, s.trades, x => Object.assign(x.side === 'swap' ? swapped(x) : x.side === 'deal' ? dealt(x) : Object.assign(party(x), { side: pick(x.side, ['buy', 'sell']), cur: pick(x.cur, CUR_IDS), rate: pos(x.rate), settled: x.settled === true, place: text(x.place, 40), lot: x.side === 'sell' && Number.isInteger(x.lot) && x.lot >= OPENING ? x.lot : 0, toman: typeof x.toman === 'number' && x.toman > 0 && Math.abs(x.toman - x.amount * x.rate) <= x.rate * 0.006 + 1 ? x.toman : 0, back: x.side === 'buy' && Number.isInteger(x.back) && x.back > 0 ? x.back : 0, par: x.side === 'buy' && x.back > 0 && typeof x.par === 'number' && isFinite(x.par) && x.par > 0 ? x.par : 0 }), later(x), x.fx ? parity(x) : {}));
+    read(data.trades, s.trades, x => Object.assign(x.side === 'swap' ? swapped(x) : x.side === 'deal' ? dealt(x) : Object.assign(party(x), { side: pick(x.side, ['buy', 'sell']), cur: pick(x.cur, CUR_IDS), rate: pos(x.rate), settled: x.settled === true, place: text(x.place, 40), lot: x.side === 'sell' && Number.isInteger(x.lot) && x.lot >= OPENING ? x.lot : 0, toman: typeof x.toman === 'number' && x.toman > 0 && Math.abs(x.toman - x.amount * x.rate) <= x.rate * 0.51 + 1 ? x.toman : 0, back: x.side === 'buy' && Number.isInteger(x.back) && x.back > 0 ? x.back : 0, par: x.side === 'buy' && x.back > 0 && typeof x.par === 'number' && isFinite(x.par) && x.par > 0 ? x.par : 0 }), later(x), x.fx ? parity(x) : {}));
     read(data.receipts, s.receipts, x => Object.assign(party(x), { dir: pick(x.dir, ['in', 'out']), cur: pick(x.cur, ALL_IDS), place: text(x.place, 40), with: Number.isInteger(x.with) && x.with > 0 ? x.with : 0, twin: Number.isInteger(x.twin) && x.twin > 0 ? x.twin : 0 })); // with: the trade it was entered with. twin: the same money at the other customer
     // bank: the user's own account that personal money came to or went from. fix: only sets its balance right.
     const bankOf = x => { const mine = x.dir.startsWith('own-'), bank = mine || (x.dir === 'expense' && x.personal === true) ? cleanName(text(x.bank, 40)) : ''; if (mine && !bank) bad(); return { bank, fix: mine && x.fix === true }; };
@@ -928,7 +949,7 @@
       ALL_IDS.forEach(id => { if (d[id] !== undefined && (typeof d[id] !== 'number' || !isFinite(d[id]))) bad(); if (d[id]) debts[id] = d[id]; });
       s.people.push(Object.assign({ name, phone: text(p.phone, 30), note: text(p.note, 500), due: p.due ? date(p.due) : '', dueText: text(p.dueText, 200), debts }, details(p)));
     });
-    return s;
+    return wholeAll(s);
   }
 
   /* Removes a customer with their trades and receipts. A deal that also has another person stays
@@ -1032,5 +1053,5 @@
   }
   const toCsv = table => '\ufeff' + table.map(r => r.map(csvCell).join(',')).join('\r\n');
 
-  root.Ledger = { CURRENCIES, CUR_IDS, ALL_IDS, CALENDARS, emptyState, toLatinDigits, parseNum, guessNumber, cleanName, nameKey, intlPhone, isIso, addDays, toJalali, fromJalali, today, inOrder, compute, lotsFor, OPENING, amountFor, tomanOf, customers, inHand, byCity, gains, expenses, capital, sheet, legs, parityTrade, round, market, crossRate, pending, flows, reasons, stamp, ownAccounts, ownFlow, audit, breaksClosed, daily, matched, readBackup, savePerson, moveReceipts, removePerson, discard, restore, tidy, history, statement, ages, AGES, GROUPS, aging, worth, profile, near, addPeople, setDebt, toCsv };
+  root.Ledger = { CURRENCIES, CUR_IDS, ALL_IDS, CALENDARS, emptyState, toLatinDigits, parseNum, guessNumber, cleanName, nameKey, intlPhone, isIso, addDays, toJalali, fromJalali, today, inOrder, compute, lotsFor, OPENING, amountFor, wholeOf, wholeAll, FINE, tomanOf, customers, inHand, byCity, gains, expenses, capital, sheet, legs, parityTrade, round, market, crossRate, pending, flows, reasons, stamp, ownAccounts, ownFlow, audit, breaksClosed, daily, matched, readBackup, savePerson, moveReceipts, removePerson, discard, restore, tidy, history, statement, ages, AGES, GROUPS, aging, worth, profile, near, addPeople, setDebt, toCsv };
 })(typeof window !== 'undefined' ? window : globalThis);
