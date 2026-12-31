@@ -32,6 +32,8 @@ Rules
 - A deal is a trade with `side: 'deal'`: `amount` of `cur` passes between `customer` and `partner` (`dir` 'in': the customer gives it), against `amount2` (customer) and `amount3` (partner) of `cur2`. The gap is the `gain`, in `cur2`; `gains()` adds them up.
 - Every entry may have a `place` (city; swaps and deals also `place2`, for `cur2`). `byCity` splits what is in hand, never the book quantity, and must add up to `inHand`. The toman side of a trade has no city; toman receipts and moves may have one.
 - An expense is a move with `dir: 'expense'`; what it was for is its `note`, and `expenses()` groups by that. In toman it counts at cost, else at today's rate, else its currency is in `unpriced`. One with `personal: true` is only counted, by day and month: it touches no box, capital or profit (the user asked for this).
+- The user's own accounts (page `own`) are moves with `personal: true` and a `bank`: `own-in`, `own-out`, and personal expenses paid from it. `fix` marks an entry that only sets the balance right. `ownAccounts`, `ownFlow`. They never touch the business. Versions before 35 drop `own-` entries instead of reading them as box moves.
+- `reasons()` says why a customer's balance is what it is: the entries since it was last even (pages `debts` and `debts/<key>`).
 - Persian shows the Gregorian date beside the Solar Hijri one: use `both`, `dayBoth` and `monthName` for a date the user reads. Turkish shows Gregorian only.
 - Deleting always goes through `discard` (trash, one row per item, a shared `batch`) and comes back with `restore`; `tidy` drops rows after 30 days.
 - `counts` holds counted boxes (`real` against `book`, the in-hand quantity then). It changes no box; the optional correction is an ordinary move.

@@ -7,6 +7,7 @@
     { id: 'USD', name: 'دلار', sign: '$' },
     { id: 'USDT', name: 'تتر', sign: '₮' },
     { id: 'EUR', name: 'یورو', sign: '€' },
+    { id: 'GBP', name: 'پوند', sign: '£' },
     { id: 'AED', name: 'درهم', sign: 'د.إ' },
     { id: 'TRY', name: 'لیر', sign: '₺' },
     { id: 'CNY', name: 'یوان', sign: '¥' },
@@ -512,6 +513,49 @@
     return out;
   }
 
+  /* Why a balance is what it is, for each open currency of one customer: the entries since it was
+     last even, each with the balance after it. earlier: how many before that cancel each other out.
+     old: what was open before this ledger, if it is still part of it. */
+  function reasons(state, rows, key) {
+    const debts = debtsOf(state, key), list = history(state, rows).filter(e => e.delta[key]);
+    return ALL_IDS.map(id => {
+      let run = debts[id] || 0, old = run, lines = [], earlier = 0, before = old ? 1 : 0;
+      list.filter(e => e.delta[key][id]).forEach(e => {
+        run = clean(run + e.delta[key][id]);
+        lines.push({ kind: e.kind, item: e.item, date: e.date, change: e.delta[key][id], after: run });
+        if (Math.abs(run) < (id === 'IRT' ? 0.5 : 0.0005)) { earlier += lines.length + before; before = 0; lines = []; old = 0; }
+      });
+      return { id, balance: run, old, lines, earlier };
+    }).filter(x => x.lines.length || x.old);
+  }
+
+  /* The user's own accounts, apart from the business: what came in, less what went out and the
+     personal spending paid from them. Nothing here touches a box, the capital or profit. */
+  const ownSign = m => (m.dir === 'own-in' ? 1 : -1);
+  function ownAccounts(state) {
+    const map = new Map();
+    state.moves.filter(m => m.personal && nameKey(m.bank)).sort(inOrder).forEach(m => {
+      const k = nameKey(m.bank);
+      if (!map.has(k)) map.set(k, { key: k, name: m.bank, cur: {}, count: 0 });
+      const a = map.get(k);
+      a.count++; a.name = m.bank; a.cur[m.cur] = clean((a.cur[m.cur] || 0) + ownSign(m) * m.amount);
+    });
+    return Array.from(map.values());
+  }
+  // One span of days of them: what came, what was spent, on what. Set-right entries are neither.
+  function ownFlow(state, from, to, bank) {
+    const list = state.moves.filter(m => m.personal && nameKey(m.bank) && (!bank || nameKey(m.bank) === bank) && m.date >= from && m.date <= to), sum = { in: {}, out: {} }, kinds = new Map();
+    list.filter(m => !m.fix).forEach(m => {
+      const o = sum[m.dir === 'own-in' ? 'in' : 'out'];
+      o[m.cur] = clean((o[m.cur] || 0) + m.amount);
+      if (m.dir === 'own-in') return;
+      const k = nameKey(m.note);
+      if (!kinds.has(k)) kinds.set(k, { name: cleanName(m.note), count: 0, sum: {} });
+      const x = kinds.get(k); x.count++; x.sum[m.cur] = clean((x.sum[m.cur] || 0) + m.amount);
+    });
+    return { list, in: sum.in, out: sum.out, kinds: Array.from(kinds.values()).sort((a, b) => (b.sum.IRT || 0) - (a.sum.IRT || 0) || b.count - a.count) };
+  }
+
   // Since when each balance is open, by customer and currency. '' means since before this ledger.
   function ages(state, rows) {
     const out = new Map(), run = new Map();
@@ -646,10 +690,12 @@
     const eff = bought ? got / gave : gave / got, part = (used === undefined ? Math.min(tomanOf(buy), tomanOf(sale)) : used) / tomanOf(buy), size = (bought ? buy.amount : tomanOf(buy) / gave) * part, par = buy.par || 0, gain = par ? clean(size * (bought ? par - eff : eff - par)) : null;
     return { base, quote, bought, eff, par, gain, inBase: par ? clean(gain / par) : null, toman: par ? clean(gain * Math.min(got, gave)) : null };
   }
+  // A small rate, such as lira in dollars, keeps six digits that count.
+  const tidyRate = (x, n) => (x >= 1 ? Math.round(x * n) / n : +x.toPrecision(6));
   // Between two currencies on the world market: how much of quote one of base is; 0 when not known.
   function crossRate(state, base, quote) {
     const of = id => (id === 'USD' ? 1 : (state.cross || {})[id] || 0), a = of(base), b = of(quote);
-    return a && b ? Math.round(b / a * 1e4) / 1e4 : 0;
+    return a && b ? tidyRate(b / a, 1e4) : 0;
   }
   /* The market's rate between two currencies. For today it is the world market's, if fetched within
      the last twelve hours; else the user's own last trade at a rate, if it is at most two days old;
@@ -660,7 +706,7 @@
     const t = state.trades.filter(x => x.fx && x.fx.base === base && [x.cur, x.cur2].includes(quote) && x.date <= on && x.date >= addDays(on, -2)).sort(inOrder).pop();
     if (t) return { rate: t.fx.buy && t.fx.sell ? (t.fx.buy + t.fx.sell) / 2 : t.fx.buy || t.fx.sell, own: true };
     const a = state.rates[base], b = state.rates[quote];
-    return { rate: a && b ? Math.round(a / b * 1000) / 1000 : 0, own: false };
+    return { rate: a && b ? tidyRate(a / b, 1000) : 0, own: false };
   }
 
   /* A size bought and sold at two rates, as an entry of the ledger. The size stays the same on
@@ -814,7 +860,9 @@
     };
     read(data.trades, s.trades, x => Object.assign(x.side === 'swap' ? swapped(x) : x.side === 'deal' ? dealt(x) : Object.assign(party(x), { side: pick(x.side, ['buy', 'sell']), cur: pick(x.cur, CUR_IDS), rate: pos(x.rate), settled: x.settled === true, place: text(x.place, 40), lot: x.side === 'sell' && Number.isInteger(x.lot) && x.lot >= OPENING ? x.lot : 0, toman: typeof x.toman === 'number' && x.toman > 0 && Math.abs(x.toman - x.amount * x.rate) <= x.rate * 0.006 + 1 ? x.toman : 0, back: x.side === 'buy' && Number.isInteger(x.back) && x.back > 0 ? x.back : 0, par: x.side === 'buy' && x.back > 0 && typeof x.par === 'number' && isFinite(x.par) && x.par > 0 ? x.par : 0 }), later(x), x.fx ? parity(x) : {}));
     read(data.receipts, s.receipts, x => Object.assign(party(x), { dir: pick(x.dir, ['in', 'out']), cur: pick(x.cur, ALL_IDS), place: text(x.place, 40), with: Number.isInteger(x.with) && x.with > 0 ? x.with : 0, twin: Number.isInteger(x.twin) && x.twin > 0 ? x.twin : 0 })); // with: the trade it was entered with. twin: the same money at the other customer
-    read(list(data.moves), s.moves, x => ({ dir: pick(x.dir, ['in', 'out', 'expense']), cur: pick(x.cur, ALL_IDS), place: text(x.place, 40), personal: x.dir === 'expense' && x.personal === true }));
+    // bank: the user's own account that personal money came to or went from. fix: only sets its balance right.
+    const bankOf = x => { const mine = x.dir.startsWith('own-'), bank = mine || (x.dir === 'expense' && x.personal === true) ? cleanName(text(x.bank, 40)) : ''; if (mine && !bank) bad(); return { bank, fix: mine && x.fix === true }; };
+    read(list(data.moves), s.moves, x => (Object.assign({ dir: pick(x.dir, ['in', 'out', 'expense', 'own-in', 'own-out']), cur: pick(x.cur, ALL_IDS), place: text(x.place, 40), personal: x.dir.startsWith('own-') || (x.dir === 'expense' && x.personal === true) }, bankOf(x))));
     // Counts of the boxes and the trash are numbered with the others.
     const numbered = (from, to, make) => list(from).forEach(x => {
       if (!x || typeof x !== 'object' || !Number.isInteger(x.n) || x.n <= 0 || used.has(x.n)) bad();
@@ -946,5 +994,5 @@
   }
   const toCsv = table => '\ufeff' + table.map(r => r.map(csvCell).join(',')).join('\r\n');
 
-  root.Ledger = { CURRENCIES, CUR_IDS, ALL_IDS, CALENDARS, emptyState, toLatinDigits, parseNum, guessNumber, cleanName, nameKey, intlPhone, isIso, addDays, toJalali, fromJalali, today, inOrder, compute, lotsFor, OPENING, amountFor, tomanOf, customers, inHand, byCity, gains, expenses, capital, sheet, legs, parityTrade, round, market, crossRate, pending, flows, audit, breaksClosed, daily, matched, readBackup, savePerson, moveReceipts, removePerson, discard, restore, tidy, history, statement, ages, AGES, GROUPS, aging, worth, profile, near, addPeople, setDebt, toCsv };
+  root.Ledger = { CURRENCIES, CUR_IDS, ALL_IDS, CALENDARS, emptyState, toLatinDigits, parseNum, guessNumber, cleanName, nameKey, intlPhone, isIso, addDays, toJalali, fromJalali, today, inOrder, compute, lotsFor, OPENING, amountFor, tomanOf, customers, inHand, byCity, gains, expenses, capital, sheet, legs, parityTrade, round, market, crossRate, pending, flows, reasons, ownAccounts, ownFlow, audit, breaksClosed, daily, matched, readBackup, savePerson, moveReceipts, removePerson, discard, restore, tidy, history, statement, ages, AGES, GROUPS, aging, worth, profile, near, addPeople, setDebt, toCsv };
 })(typeof window !== 'undefined' ? window : globalThis);
