@@ -42,6 +42,11 @@
       if (box) box.textContent = msg; else toast(msg);
       return false;
     }
+    if (L.tooBig(state, next)) {
+      const msg = T('این عدد خیلی بزرگ است. صفرهایش را دوباره نگاه کنید.'), box = dialog.open && dialog.querySelector('.error');
+      if (box) box.textContent = msg; else toast(msg);
+      return false;
+    }
     L.stamp(state, L.tidy(next, L.today()), L.today());
     try { S.save(state, next); } catch (e) { toast(T('ذخیره نشد. حافظه مرورگر پر یا بسته است.')); return false; }
     const used = photosOf(next), gone = keepPhotos ? [] : [...photosOf(state)].filter(id => !used.has(id));
@@ -506,6 +511,7 @@
       stale: () => [T('نرخ امروز {0} قدیمی است', cur(x.cur)), T('نوشته‌اید {0}، آخرین معامله {1} بوده. کل سرمایه با نرخ قدیمی حساب می‌شود.', num(x.rate), num(neat(x.usual))), btn('rates', T('نرخ امروز'))],
       twice: () => [T('شاید دو بار ثبت شده'), what + (i.hidden || x.first.hidden ? `<br><span class="bad">${T('یکی از این دو فقط پنهان شده، نه حذف؛ پس هنوز شمرده می‌شود.')}</span>` : ''), edit + btn('remove', T('حذف'), { cls: 'danger', attrs: `data-kind="${x.list}" data-n="${(x.first.hidden ? x.first : i).n}"` })],
       future: () => [T('تاریخ در آینده است'), what, edit],
+      slip: () => [T('شاید رقم‌ها جابه‌جا نوشته شده'), `${what}<br>${T('اگر {0} بود، حساب «{1}» تسویه می‌شد.', money(x.amount, x.cur), esc(x.name))}`, edit],
       excess: () => [T('بیشتر از معامله پرداخت شده'), `${esc(x.name)} · ${money(x.amount, x.cur)}<br>${what}`, edit],
       overdue: () => [T('روز تحویلش گذشته'), `${what}<br>${T('قرار بود {0} انجام شود.', dayName(i.due))}`, edit],
       waiting: () => [esc(p.name), `${money(Math.abs(x.amount), x.cur)} ${status(x.amount)} · ${T('از {0}', dayName(x.since))}<br>${T('اگر تحویل شده، فیشش را ثبت کنید.')}`, go(fileLink(p.key), T('پرونده'))],
@@ -1669,7 +1675,7 @@
       ${item ? '' : seg('kind', Object.entries(NAMES), kind, 'tabs')}${top}${seg('cur', curs, x.cur, 'grid')}
       ${kind === 'trade' ? `${unitSeg(item ? (item.toman ? 'toman' : 'cur') : preset && preset.amount && !preset.unit ? 'cur' : preset && preset.unit)}<div class="pair">${field('<span class="unit"></span>', 'amount', exact(x.toman || x.amount), N)}${field(T('نرخ (تومان)'), 'rate', exact(x.rate), N)}</div>${staff ? '' : `<label class="field" id="lots" data-lot="${x.lot || 0}" hidden><span>${T('از کدام خرید')}</span><select name="lot"></select></label>`}${staff ? '' : `<div id="back" class="stack" data-back="${x.side === 'sell' ? tiedTo(x).n || x.back || 0 : x.back || 0}" hidden><label class="field"><span></span><select name="back"></select></label><div id="par" hidden>${field('<span id="par-label"></span>', 'par', tiedTo(x).par || x.par ? exact(tiedTo(x).par || x.par) : '', N)}</div></div>`}<div class="sum" id="sum"></div>` : field(T('مبلغ'), 'amount', exact(x.amount), N)}${goldHelp()}
       ${kind === 'move' ? '' : field(kind === 'trade' ? T('مشتری (اختیاری)') : T('مشتری'), 'customer', x.customer, 'list="names" maxlength="80"')}
-      ${kind === 'receipt' ? `${field('<span id="twin-label"></span>', 'customer2', (twinOf(item) || {}).customer, 'list="names" maxlength="80"')}<output class="small muted" id="twin-says"></output>` : ''}
+      ${kind === 'receipt' ? `${field('<span id="twin-label"></span>', 'customer2', (twinOf(item) || {}).customer, 'list="names" maxlength="80"')}<output class="small muted" id="twin-says"></output>${staff ? '' : '<div class="sum" id="bal" hidden></div>'}` : ''}
       <div id="where">${where}</div>
       ${kind === 'trade' ? whenSeg('when', item) + seg('settled', [['', T('می‌ماند به حساب')], ['1', T('همان‌جا تسویه شد')]], x.settled ? '1' : '') : ''}
       ${kind === 'trade' && item ? salesOf(item) : ''}
@@ -1802,7 +1808,25 @@
     const f = new FormData(dialog.querySelector('form')), take = f.get('dir') === 'in', a = L.cleanName(f.get('customer')) || '…', b = L.cleanName(f.get('customer2'));
     $('#twin-label').textContent = take ? T('این پول به چه کسی پرداخت شد؟ (اختیاری)') : T('این پول از چه کسی دریافت شد؟ (اختیاری)');
     says.textContent = b ? T('دو فیش ثبت می‌شود: دریافت از «{0}» و پرداخت به «{1}».', take ? a : b, take ? b : a) : '';
+    paintBalance();
   }
+  // Each customer of the receipt in the open form with their balances as they stand without it.
+  function sidesOf(form) {
+    const f = new FormData(form), n = +form.dataset.n, was = state.receipts.find(x => x.n === n), gone = new Set([n, (twinOf(was) || {}).n]), id = f.get('cur'), take = f.get('dir') === 'in', amount = amt(f.get('amount'), id) || 0;
+    const d = data(), people = n ? L.customers(Object.assign({}, state, { receipts: state.receipts.filter(x => !gone.has(x.n)) }), d.c.rows) : d.people;
+    return [[f.get('customer'), take], [f.get('customer2'), !take]].map(([name, into]) => ({ p: people.find(x => x.key === L.nameKey(name || '')), into, id, amount })).filter(x => x.p);
+  }
+  // The balance now and after this receipt, so that a wrong digit shows before it is saved.
+  function paintBalance() {
+    const box = $('#bal'), form = dialog.querySelector('form');
+    if (!box) return;
+    const say = (b, id) => (Math.abs(b) > 0.0005 ? `${money(Math.abs(b), id)} ${status(b)}` : T('تسویه شده'));
+    const all = sidesOf(form), first = all[0] && all[0].p.key === L.nameKey(form.elements.customer.value) ? all[0] : null;
+    const html = all.map(({ p, into, id, amount }) => { const b = p.cur[id].balance, after = b + (into ? -amount : amount); return `<div class="small"><b>${esc(p.name)}</b><span>${say(b, id)}</span></div>${amount > 0 ? `<div class="small"><span class="muted">${T('بعد از این فیش')}</span><b>${say(after, id)}</b></div>` : ''}`; }).join('')
+      + (first && !(first.amount > 0) ? `<div class="actions wrap">${L.ALL_IDS.filter(id => first.p.cur[id].balance).map(id => btn('fill-balance', T('کل {0}', money(Math.abs(first.p.cur[id].balance), id).replace(/<[^>]+>/g, '')), { attrs: `data-id="${id}" data-v="${first.p.cur[id].balance}"` })).join('')}</div>` : '');
+    box.hidden = !html; box.innerHTML = html;
+  }
+
   /* The same money at the other customer: one receives what the other pays. Receipt number,
      note, city and picture belong to both. */
   function mirror(item, mate, name, n) {
@@ -1829,6 +1853,10 @@
       repeat = print;
       say(kind === 'trade' ? T('همین معامله با همین مشتری امروز ثبت شده. اگر تکراری نیست، دوباره ذخیره را بزنید.') : item.ref && list.some(x => alike(x) && x.ref === item.ref) ? T('فیشی با همین شماره و مبلغ قبلاً ثبت شده. اگر تکراری نیست، دوباره ذخیره را بزنید.') : T('فیشی با همین مبلغ برای همین مشتری در همین روز ثبت شده. اگر تکراری نیست، دوباره ذخیره را بزنید.'));
       return;
+    }
+    if (kind === 'receipt' && !staff && repeat !== print) {
+      const s = sidesOf(form).map(x => ({ x, due: x.into ? x.p.cur[x.id].balance : -x.p.cur[x.id].balance })).find(y => L.slip(item.amount, y.due));
+      if (s) { repeat = print; say(T('مانده «{0}» {1} است ولی {2} نوشته‌اید. رقم‌ها جابه‌جا نشده؟ اگر درست است، دوباره ذخیره را بزنید.', s.x.p.name, fmt(s.due), fmt(item.amount))); return; }
     }
     extras(item, list[at]);
     if (staff && list[at] && item.side === 'sell') item.lot = list[at].lot || 0; // staff do not see purchases
@@ -2273,6 +2301,7 @@
     },
     'sale-off': b => { const box = b.closest('.sale'); shots.delete(box.dataset.i); box.remove(); previewPair(); },
     'fill-name': b => { dialog.querySelector(`[name=${b.closest('.recent').dataset.for}]`).value = b.textContent; previewPair(); },
+    'fill-balance': b => { const form = dialog.querySelector('form'), v = +b.dataset.v; form.querySelector(`[name=cur][value=${b.dataset.id}]`).checked = true; form.querySelector(`[name=dir][value=${v > 0 ? 'in' : 'out'}]`).checked = true; form.elements.amount.value = exact(Math.abs(v)); showGold(); paintTwin(); },
     'fill-rate': b => { dialog.querySelector('[name=rate]').value = exact(+b.dataset.v); previewPair(); },
     'pay-all': () => { dialog.querySelectorAll('.leg input[value=all]').forEach(i => { i.checked = true; }); previewPair(); },
     'pay-none': () => { dialog.querySelectorAll('.leg input[value=""]').forEach(i => { i.checked = true; }); previewPair(); },
@@ -2426,11 +2455,20 @@
 
   if ('serviceWorker' in navigator) {
     const had = !!navigator.serviceWorker.controller;
-    const offer = w => toast(T('نسخه تازه آماده است'), T('به‌روز کن'), () => w.postMessage('activate'));
-    navigator.serviceWorker.addEventListener('controllerchange', () => { if (had) location.reload(); });
+    // Nothing half written may be lost: a new version comes in by itself only while no form is open.
+    const calm = () => !dialog.open && !document.querySelector('form[data-dirty]'), start = w => w.postMessage('activate');
+    let ready = null;
+    const offer = w => { ready = w; if (calm()) start(w); else toast(T('نسخه تازه آماده است'), T('به‌روز کن'), () => start(w)); };
+    const reload = () => { if (calm()) location.reload(); else setTimeout(reload, 2000); };
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (had) reload(); });
     navigator.serviceWorker.register('sw.js').then(reg => {
       if (reg.waiting && had) offer(reg.waiting);
       reg.addEventListener('updatefound', () => { const w = reg.installing; w.addEventListener('statechange', () => { if (w.state === 'installed' && had) offer(w); }); });
+      // An app on the home screen may stay open for days: look again whenever it comes back.
+      let last = Date.now();
+      // After a form is closed, once its picture has had time to be stored.
+      dialog.addEventListener('close', () => { if (ready) setTimeout(() => { if (calm()) start(ready); }, 3000); });
+      document.addEventListener('visibilitychange', () => { if (ready && calm()) start(ready); else if (!document.hidden && Date.now() - last > 600000) { last = Date.now(); reg.update().catch(() => { /* offline */ }); } });
     }).catch(() => { /* the app still works, only not offline */ });
   }
 

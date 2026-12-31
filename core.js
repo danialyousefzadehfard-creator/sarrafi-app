@@ -785,6 +785,23 @@
   }
   function flows(list) { const out = { in: {}, out: {} }; list.forEach(t => t.legs.forEach(l => { if (l.left) out[l.dir][l.cur] = clean((out[l.dir][l.cur] || 0) + l.left); })); return out; }
 
+  /* Whether a is b written wrong: two neighbouring digits changed places, or a zero too many or too
+     few. 4825 for 4285 leaves 540 open for good, and looks right at a glance. */
+  function slip(a, b) {
+    if (!(a > 0 && b > 0) || a === b) return false;
+    if (a === b * 10 || b === a * 10) return true;
+    const s = String(a), t = String(b), i = [...s].findIndex((x, k) => x !== t[k]);
+    return s.length === t.length && s.length > 2 && s[i] === t[i + 1] && s[i + 1] === t[i] && s.slice(i + 2) === t.slice(i + 2);
+  }
+  // Sums no exchange ever sees, and above which numbers lose their last digits. Gives the first entry
+  // of next that has one and did not have it before.
+  function tooBig(state, next) {
+    const big = (x, id) => Math.abs(x) > (id === 'IRT' ? 1e14 : FINE.includes(id) ? 1e6 : Math.min(1e9, 1e14 / (next.rates[id] || 1))), all = s => s.trades.concat(s.receipts, s.moves), was = new Map(all(state).map(x => [x.n, x])), print = x => JSON.stringify([x.amount, x.amount2, x.amount3, x.rate, x.toman]);
+    const odd = x => x.rate > 1e10 || big(x.amount, x.cur) || big(x.amount2 || 0, x.cur2) || big(x.amount3 || 0, x.cur2) || big(x.toman || 0, 'IRT') || big(x.amount * (x.rate || 0), 'IRT');
+    return CUR_IDS.some(id => next.rates[id] > 1e10 && next.rates[id] !== state.rates[id]) || all(next).some(x => odd(x) && (!was.has(x.n) || print(was.get(x.n)) !== print(x))) || next.people.some(p => Object.keys(p.debts || {}).some(id => big(p.debts[id], id) && !state.people.some(q => q.debts && q.debts[id] === p.debts[id])))
+      || (big(next.opening.IRT, 'IRT') && next.opening.IRT !== state.opening.IRT) || CUR_IDS.some(id => { const o = next.opening[id], w = state.opening[id]; return (o.rate > 1e10 || big(o.qty, id) || big(o.qty * o.rate, 'IRT')) && (o.qty !== w.qty || o.rate !== w.rate); });
+  }
+
   /* What an accountant would look for. Each finding has a level (1 wrong, 2 likely wrong,
      3 worth knowing), a kind, a key that names it for good, and what it is about. */
   function audit(state, c, people, now) {
@@ -803,7 +820,7 @@
       });
       // The middle one of the last three, so that a slip is not taken for the market.
       const last = l.slice(-3).map(x => x.rate).sort((a, b) => a - b), usual = l.length < 3 ? l.length && l[l.length - 1].rate : last[1];
-      if (usual && state.rates[id] && c.cash[id].qty && Math.abs(state.rates[id] / usual - 1) > 0.02) add(3, 'stale', id + usual, { cur: id, rate: state.rates[id], usual });
+      if (usual && state.rates[id] && c.cash[id].qty && Math.abs(state.rates[id] / usual - 1) > (state.auto ? 0.1 : 0.02)) add(3, 'stale', id + usual, { cur: id, rate: state.rates[id], usual });
     });
     const twice = (items, list, print, alike) => { const seen = new Map(); items.forEach(x => { const k = JSON.stringify(print(x)); if (seen.has(k) && (!alike || alike(seen.get(k), x))) add(2, 'twice', x.n, { item: x, list, first: seen.get(k) }); else seen.set(k, x); }); };
     // A receipt written once with its number and once without is still the same receipt.
@@ -822,6 +839,11 @@
       CUR_IDS.forEach(id => { if (since[id] && since[id] <= late && !expected.has(p.key + id) && Math.abs(p.cur[id].balance) > 0.005) add(3, 'waiting', p.key + id + since[id], { person: p, cur: id, amount: p.cur[id].balance, since: since[id] }); });
       if (p.limit) { const w = worth(state, c, Object.fromEntries(ALL_IDS.map(id => [id, p.cur[id].balance]))).total; if (w > p.limit) add(2, 'limit', p.key, { person: p, amount: w - p.limit }); }
     });
+    // What is left open is just what two digits out of place in one receipt would leave.
+    people.forEach(p => ALL_IDS.forEach(id => {
+      const b = p.cur[id].balance, r = b && state.receipts.filter(x => x.cur === id && nameKey(x.customer) === p.key).sort(inOrder).reverse().find(x => slip(x.amount, clean(x.dir === 'in' ? x.amount + b : x.amount - b)));
+      if (r) add(2, 'slip', r.n + p.key, { item: r, list: 'receipt', cur: id, name: p.name, amount: clean(r.dir === 'in' ? r.amount + b : r.amount - b) });
+    }));
     const names = people.map(p => ({ p, s: plainName(p.name) }));
     names.forEach((a, i) => { for (let j = i + 1; j < names.length; j++) { const b = names[j], most = Math.min(a.s.length, b.s.length) >= 10 ? 2 : 1; if (Math.min(a.s.length, b.s.length) >= 5 && a.s.replace(/\D/g, '') === b.s.replace(/\D/g, '') && apart(a.s, b.s, most) <= most) add(2, 'names', [a.p.key, b.p.key].sort().join('|'), { person: a.p, other: b.p }); } });
     const counted = state.counts.reduce((a, x) => (x.date > a ? x.date : a), '');
@@ -1058,5 +1080,5 @@
   }
   const toCsv = table => '\ufeff' + table.map(r => r.map(csvCell).join(',')).join('\r\n');
 
-  root.Ledger = { CURRENCIES, CUR_IDS, ALL_IDS, CALENDARS, emptyState, toLatinDigits, parseNum, guessNumber, cleanName, nameKey, intlPhone, isIso, addDays, toJalali, fromJalali, today, inOrder, compute, lotsFor, OPENING, amountFor, wholeOf, wholeAll, FINE, tomanOf, customers, inHand, byCity, gains, expenses, capital, sheet, legs, parityTrade, round, market, crossRate, pending, flows, reasons, stamp, ownAccounts, ownFlow, audit, breaksClosed, daily, matched, readBackup, savePerson, moveReceipts, removePerson, discard, restore, tidy, history, statement, ages, AGES, GROUPS, aging, worth, profile, near, addPeople, setDebt, toCsv };
+  root.Ledger = { CURRENCIES, CUR_IDS, ALL_IDS, CALENDARS, emptyState, toLatinDigits, parseNum, guessNumber, cleanName, nameKey, intlPhone, isIso, addDays, toJalali, fromJalali, today, inOrder, compute, lotsFor, OPENING, amountFor, wholeOf, wholeAll, FINE, tomanOf, customers, inHand, byCity, gains, expenses, capital, sheet, legs, parityTrade, round, market, crossRate, pending, flows, reasons, stamp, slip, tooBig, ownAccounts, ownFlow, audit, breaksClosed, daily, matched, readBackup, savePerson, moveReceipts, removePerson, discard, restore, tidy, history, statement, ages, AGES, GROUPS, aging, worth, profile, near, addPeople, setDebt, toCsv };
 })(typeof window !== 'undefined' ? window : globalThis);
