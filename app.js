@@ -81,10 +81,10 @@
   const num = (x, cls) => `<span class="num ${cls || ''}">${fmt(x)}</span>`;
   const tone = x => (x > 0 ? 'good' : x < 0 ? 'bad' : '');
   const signed = x => num(x, tone(x));
-  // Toman is shown whole; what is kept stays exact.
-  const whole = x => (Math.abs(x) < 1 ? x : Math.round(x));
+  // Toman is shown in whole thousands, profits too; what is worked out stays exact underneath.
+  const whole = x => L.wholeOf(x, 'IRT');
   // Money is whole in every currency; gold and coins keep their fractions.
-  const tidy = (x, id) => (L.FINE.includes(id) ? x : whole(x));
+  const tidy = (x, id) => (L.FINE.includes(id) ? x : !id || id === 'IRT' ? whole(x) : Math.abs(x) < 1 ? x : Math.round(x));
   const money = (x, id) => `${num(tidy(x, id))} ${unit(id || 'IRT')}`;
   // A toman rate that was worked out, such as an average, without the tail of its division.
   const neat = x => (x >= 10000 ? Math.round(x) : x >= 1000 ? Math.round(x * 10) / 10 : x);
@@ -179,7 +179,7 @@
   // Under a purchase: how much of it is sold, and what that made.
   function soldOf(t) {
     if (staff || t.side !== 'buy' || !t.out || !t.out.length) return '';
-    const qty = t.out.reduce((a, o) => a + o.qty, 0), left = Math.round((t.amount - qty) * 1000) / 1000, p = Math.round(t.out.reduce((a, o) => a + o.profit, 0));
+    const qty = t.out.reduce((a, o) => a + o.qty, 0), left = Math.round((t.amount - qty) * 1000) / 1000, p = whole(t.out.reduce((a, o) => a + o.profit, 0));
     return `</span><span class="no-print after">${left > 0 ? T('{0} فروخته شد، {1} مانده', num(qty), num(left)) : T('همه فروخته شد')} · ${T('سود')} ${signed(p)}`;
   }
   function tradeRow(t, key) {
@@ -384,10 +384,10 @@
         if (x.limit && net.total > x.limit) alerts.push(`<p class="notice danger">${T('{0} بیشتر از سقف اعتبارش بدهکار است.', money(net.total - x.limit))}</p>`);
         if (old >= 30) alerts.push(`<p class="notice">${T('قدیمی‌ترین طلب شما از او {0} روز است باز مانده.', fmt(old))}</p>`);
         if (x.group === 'watch') alerts.push(`<p class="notice">${T('این مشتری را «با احتیاط» علامت زده‌اید.')}</p>`);
-        return `<div class="stack">${alerts.length ? `<div class="stack no-print">${alerts.join('')}</div>` : ''}<section class="hero"><div><div class="label">${T('کل حساب به تومان')} · ${status(net.total)}</div><div class="big">${num(Math.round(Math.abs(net.total)))} <small>${T('تومان')}</small></div>${net.missing.length ? `<div class="label">${T('بدون {0}؛ نرخ امروزش را بنویسید.', net.missing.map(cur).join(lang === 'tr' ? ', ' : '، '))}</div>` : ''}</div>
+        return `<div class="stack">${alerts.length ? `<div class="stack no-print">${alerts.join('')}</div>` : ''}<section class="hero"><div><div class="label">${T('کل حساب به تومان')} · ${status(net.total)}</div><div class="big">${num(whole(Math.abs(net.total)))} <small>${T('تومان')}</small></div>${net.missing.length ? `<div class="label">${T('بدون {0}؛ نرخ امروزش را بنویسید.', net.missing.map(cur).join(lang === 'tr' ? ', ' : '، '))}</div>` : ''}</div>
           ${x.limit ? `<div class="no-print"><div class="label">${T('سقف اعتبار')}: ${money(x.limit)} · ${percent(Math.max(0, net.total) / x.limit)}</div><div class="meter ${net.total > x.limit ? 'over' : ''}"><i data-width="${Math.min(100, Math.max(0, net.total) / x.limit * 100)}"></i></div></div>` : ''}</section>
           <section class="card"><header><h2>${T('مانده‌ها')}</h2></header>${open.length ? `<ul class="list">${open.map(id => { const y = x.cur[id].balance; return `<li class="row flat"><span class="sign">${signOf(id)}</span><span class="main"><b>${money(Math.abs(y), id)}</b><span class="${tone(y)}">${status(y)}</span></span>${btn('new', T('تسویه'), { cls: 'no-print', attrs: `data-kind="receipt" data-name="${esc(x.name)}" data-cur="${id}" data-dir="${y > 0 ? 'in' : 'out'}" data-amount="${Math.abs(y)}"` })}</li>`; }).join('')}</ul>` : `<p class="muted">${T('حساب تسویه است.')}</p>`}</section>
-          <section class="tiles no-print">${tile(T('سود من از فروش به او'), `<span class="${tone(p.profit)}">${num(Math.round(p.profit))}</span>`, all > 0 && p.profit > 0 ? T('{0} از کل سود', percent(p.profit / all)) : T('تومان'))}${tile(T('سود از خرید از او'), `<span class="${tone(p.supplied)}">${num(Math.round(p.supplied))}</span>`, T('وقتی به دیگران فروختم'))}${tile(T('کل گردش'), num(Math.round(p.turnover)), T('تومان'))}${tile(T('معامله'), num(p.trades), T('{0} در این ماه', fmt(month)))}${tile(T('معمولاً چند روزه تسویه می‌کند'), p.days === null ? '—' : T('{0} روز', fmt(Math.round(p.days * 10) / 10)), p.days === null ? T('هنوز معلوم نیست') : T('میانگین وزنی'))}${tile(T('آخرین فعالیت'), x.last ? dayName(x.last) : '—', x.last ? greg(x.last) : '')}</section>
+          <section class="tiles no-print">${tile(T('سود من از فروش به او'), `<span class="${tone(p.profit)}">${num(whole(p.profit))}</span>`, all > 0 && p.profit > 0 ? T('{0} از کل سود', percent(p.profit / all)) : T('تومان'))}${tile(T('سود از خرید از او'), `<span class="${tone(p.supplied)}">${num(whole(p.supplied))}</span>`, T('وقتی به دیگران فروختم'))}${tile(T('کل گردش'), num(whole(p.turnover)), T('تومان'))}${tile(T('معامله'), num(p.trades), T('{0} در این ماه', fmt(month)))}${tile(T('معمولاً چند روزه تسویه می‌کند'), p.days === null ? '—' : T('{0} روز', fmt(Math.round(p.days * 10) / 10)), p.days === null ? T('هنوز معلوم نیست') : T('میانگین وزنی'))}${tile(T('آخرین فعالیت'), x.last ? dayName(x.last) : '—', x.last ? greg(x.last) : '')}</section>
           <section class="card"><header><h2>${T('آخرین تراکنش‌ها')}</h2><a class="no-print" href="${fileLink(x.key, 'tx')}">${T('همه')}</a></header>${p.events.length ? byDay(p.events.filter(e => !e.item.hidden).slice(-6).reverse(), e => fileRow(e, x.key)) : `<p class="muted">${T('هنوز تراکنشی نیست.')}</p>`}</section></div>`;
       }
     },
@@ -415,7 +415,7 @@
       name: () => T('سود و تحلیل'),
       html(x, p, d) {
         const ids = L.ALL_IDS.filter(id => p.trade[id]), rank = d.people.slice().sort((a, b) => b.profit - a.profit).findIndex(y => y.key === x.key) + 1, rate = (a, b) => (b ? num(neat(a / b)) : '—');
-        return `<div class="stack no-print"><section class="tiles">${tile(T('سود من از فروش به او'), `<span class="${tone(p.profit)}">${num(Math.round(p.profit))}</span>`, T('تومان'))}${tile(T('سود از خرید از او'), `<span class="${tone(p.supplied)}">${num(Math.round(p.supplied))}</span>`, T('وقتی به دیگران فروختم'))}${tile(T('رتبه در سود'), p.profit ? T('{0} از {1}', fmt(rank), fmt(d.people.length)) : '—', T('بین همه مشتری‌ها'))}${tile(T('سود از هر ۱۰۰ تومان گردش'), p.turnover ? num(p.profit / p.turnover * 100) : '—', T('تومان'))}</section>
+        return `<div class="stack no-print"><section class="tiles">${tile(T('سود من از فروش به او'), `<span class="${tone(p.profit)}">${num(whole(p.profit))}</span>`, T('تومان'))}${tile(T('سود از خرید از او'), `<span class="${tone(p.supplied)}">${num(whole(p.supplied))}</span>`, T('وقتی به دیگران فروختم'))}${tile(T('رتبه در سود'), p.profit ? T('{0} از {1}', fmt(rank), fmt(d.people.length)) : '—', T('بین همه مشتری‌ها'))}${tile(T('سود از هر ۱۰۰ تومان گردش'), p.turnover ? num(p.profit / p.turnover * 100) : '—', T('تومان'))}</section>
           ${yearChart(x, d.c)}
           <section class="card"><header><h2>${T('ارز به ارز')}</h2></header>${ids.length ? `<div class="scroll"><table class="fold"><thead><tr><th>${T('ارز')}</th><th>${T('ازش خریدم')}</th><th>${T('میانگین نرخ')}</th><th>${T('بهش فروختم')}</th><th>${T('میانگین نرخ')}</th><th>${T('سود')}</th></tr></thead><tbody>${ids.map(id => { const t = p.trade[id]; return `<tr><td>${label(id)}</td><td>${num(t.bought)}</td><td>${rate(t.paid, t.bought)}</td><td>${num(t.sold)}</td><td>${rate(t.got, t.sold)}</td><td>${signed(whole(t.profit))}</td></tr>`; }).join('')}</tbody></table></div>` : `<p class="muted">${T('هنوز معامله‌ای نیست.')}</p>`}<p class="small muted">${T('سود هر فروش از خرید خودش حساب شده. «سود از خرید از او» همان سود فروش به دیگران است و دوباره به سود کل اضافه نمی‌شود.')}</p></section></div>`;
       }
@@ -1535,7 +1535,7 @@
     sells.forEach((t, i) => { boxes[i].querySelector('.result').innerHTML = `${money(t.amount, id)} = ${money(t.total)}<br>${T('سود')} ${gainText(t.profit, t, id)}`; });
     const sold = sells.reduce((a, t) => a + t.amount, 0), left = Math.round((buy.amount - sold) * 1000) / 1000, p = sells.reduce((a, t) => a + t.profit, 0), unitCost = buy.total / buy.amount;
     $('#sum').innerHTML = line(T('خرید'), `${money(buy.amount, id)} = ${money(buy.total)}`) + line(T('فروش'), `${money(sold, id)} = ${money(sells.reduce((a, t) => a + t.total, 0))}`) +
-      line(T('سود به تومان'), `${signed(Math.round(p))} ${T('تومان')}`) + line(T('سود به {0}', unit(id)), `${signed(tidy(p / unitCost, id))} ${unit(id)}`) +
+      line(T('سود به تومان'), `${signed(whole(p))} ${T('تومان')}`) + line(T('سود به {0}', unit(id)), `${signed(tidy(p / unitCost, id))} ${unit(id)}`) +
       (left > 0 ? line(T('مانده از این خرید'), money(left, id)) : '') + (left > 0 && x.buy.toman ? `<p class="small muted">${T('سود تومانی و ارزی یک سود است به دو زبان؛ با هم جمع نمی‌شوند.')}</p>` : '') +
       (left < 0 ? `<p class="notice">${T('{0} بیشتر از این خرید فروخته‌اید؛ بقیه از خریدهای دیگر حساب شد.', money(-left, id))}</p>` : '');
     if (step > 1) live.innerHTML = `${T('سود')}: ${gainText(p, { total: unitCost + p, amount: 1 }, id)}`;
@@ -1743,7 +1743,7 @@
     const t = L.compute(state).rows.find(x => x.n === item.n), left = L.compute(state).lots[item.cur].find(l => l.n === item.n);
     if (!staff && t && item.side === 'sell') return backSales(item);
     if (staff || !t || item.side !== 'buy') return '';
-    return `<section class="sum"><div><b>${T('فروش‌های این خرید')}</b></div>${t.out.map(o => `<div class="small"><span class="muted">${esc(o.customer || T('بدون نام'))} · ${num(o.qty)} × ${num(o.rate)}</span><span>${signed(Math.round(o.profit))}</span></div>`).join('') || `<div class="small muted">${T('هنوز چیزی از آن فروخته نشده.')}</div>`}${left ? `<div><span class="muted">${T('مانده')}</span><b>${money(left.qty, item.cur)}</b></div>${btn('new', T('فروش از این خرید'), { icon: 'plus', attrs: `data-side="sell" data-cur="${item.cur}" data-lot="${item.n}"` })}` : ''}</section>`;
+    return `<section class="sum"><div><b>${T('فروش‌های این خرید')}</b></div>${t.out.map(o => `<div class="small"><span class="muted">${esc(o.customer || T('بدون نام'))} · ${num(o.qty)} × ${num(o.rate)}</span><span>${signed(whole(o.profit))}</span></div>`).join('') || `<div class="small muted">${T('هنوز چیزی از آن فروخته نشده.')}</div>`}${left ? `<div><span class="muted">${T('مانده')}</span><b>${money(left.qty, item.cur)}</b></div>${btn('new', T('فروش از این خرید'), { icon: 'plus', attrs: `data-side="sell" data-cur="${item.cur}" data-lot="${item.n}"` })}` : ''}</section>`;
   }
 
   /* A purchase and a sale of two currencies for the same money are one deal, whichever came first.
@@ -2390,7 +2390,7 @@
       pref(UNIT, x.value);
       // An entry opened again keeps its size: only the way it is written changes.
       const f = x.form, v = L.parseNum(f.elements.amount.value, lang), r = L.parseNum(f.elements.rate.value, lang);
-      if (f.dataset.n && v > 0 && r > 0) f.elements.amount.value = exact(x.value === 'toman' ? Math.round(v * r) : L.amountFor(v, r, f.elements.cur.value));
+      if (f.dataset.n && v > 0 && r > 0) f.elements.amount.value = exact(x.value === 'toman' ? L.wholeOf(v * r, 'IRT') : L.amountFor(v, r, f.elements.cur.value));
     }
     if (x.name === 'cur') showGold();
     if (x.closest('.gold')) { fromGold(x.form); return; }

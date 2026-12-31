@@ -129,21 +129,26 @@
 
   /* A trade may be written as a sum of toman: toman holds that sum, exactly, and amount is what it
      buys at the rate, rounded to what people really hand over. */
-  // Nobody pays a part of a toman, so a trade comes to whole ones; what is left of less than one
-  // would keep a paid account open for good.
-  const tomanOf = x => x.toman || (x.amount * x.rate < 1 ? clean(x.amount * x.rate) : Math.round(x.amount * x.rate));
+  // A trade comes to whole thousands of toman, like every other sum of toman.
+  const tomanOf = x => x.toman || wholeOf(x.amount * x.rate, 'IRT');
   /* Every amount of money is a whole number, half and more going up: the user wants no fractions in
-     trades or balances. Gold and coins keep three digits, for a tenth of a gram is a lot of money.
+     trades or balances. Toman goes further, to whole thousands, so that its last three digits are
+     always 0. Gold and coins keep three digits, for a tenth of a gram is a lot of money.
      Less than half of one stays as written, or it would become nothing. */
   const FINE = ['GOLD', 'COIN'];
-  function wholeOf(x, id) { return FINE.includes(id) ? Math.round(x * 1000) / 1000 || x : Math.sign(x) * Math.round(clean(Math.abs(x))) || x; }
+  function wholeOf(x, id) {
+    if (FINE.includes(id)) return Math.round(x * 1000) / 1000 || x;
+    const a = clean(Math.abs(x));
+    return Math.sign(x) * ((id === 'IRT' && Math.round(a / 1000) * 1000) || Math.round(a)) || x;
+  }
   const amountFor = (toman, rate, id) => wholeOf(toman / rate, id);
-  /* Makes the amounts of a ledger whole, in place. What a trade came to in toman was really paid, so
-     it stays as it was. Reading saved data goes through here: old entries need no rewriting. */
+  /* Makes the amounts of a ledger whole, in place. A trade whose amount changes keeps what it came
+     to in toman. Reading saved data goes through here: old entries need no rewriting. */
   function wholeAll(s) {
     s.trades.forEach(x => {
       const a = wholeOf(x.amount, x.cur);
       if (a !== x.amount && (x.side === 'buy' || x.side === 'sell')) x.toman = tomanOf(x);
+      if (x.toman) x.toman = wholeOf(x.toman, 'IRT');
       x.amount = a;
       ['amount2', 'amount3'].forEach(k => { if (x[k]) x[k] = wholeOf(x[k], x.cur2); });
     });
@@ -917,7 +922,7 @@
       const f = x.fx, ok = v => typeof v === 'number' && isFinite(v) && v >= 0;
       return { fx: ['swap', 'deal'].includes(x.side) && f && typeof f === 'object' && x.cur !== x.cur2 && [x.cur, x.cur2].includes(f.base) && ok(f.buy) && ok(f.sell) && f.buy + f.sell > 0 ? { base: f.base, by: f.by === 'quote' ? 'quote' : 'base', buy: f.buy, sell: f.sell } : null };
     };
-    read(data.trades, s.trades, x => Object.assign(x.side === 'swap' ? swapped(x) : x.side === 'deal' ? dealt(x) : Object.assign(party(x), { side: pick(x.side, ['buy', 'sell']), cur: pick(x.cur, CUR_IDS), rate: pos(x.rate), settled: x.settled === true, place: text(x.place, 40), lot: x.side === 'sell' && Number.isInteger(x.lot) && x.lot >= OPENING ? x.lot : 0, toman: typeof x.toman === 'number' && x.toman > 0 && Math.abs(x.toman - x.amount * x.rate) <= x.rate * 0.51 + 1 ? x.toman : 0, back: x.side === 'buy' && Number.isInteger(x.back) && x.back > 0 ? x.back : 0, par: x.side === 'buy' && x.back > 0 && typeof x.par === 'number' && isFinite(x.par) && x.par > 0 ? x.par : 0 }), later(x), x.fx ? parity(x) : {}));
+    read(data.trades, s.trades, x => Object.assign(x.side === 'swap' ? swapped(x) : x.side === 'deal' ? dealt(x) : Object.assign(party(x), { side: pick(x.side, ['buy', 'sell']), cur: pick(x.cur, CUR_IDS), rate: pos(x.rate), settled: x.settled === true, place: text(x.place, 40), lot: x.side === 'sell' && Number.isInteger(x.lot) && x.lot >= OPENING ? x.lot : 0, toman: typeof x.toman === 'number' && x.toman > 0 && Math.abs(x.toman - x.amount * x.rate) <= x.rate * 0.51 + 501 ? x.toman : 0, back: x.side === 'buy' && Number.isInteger(x.back) && x.back > 0 ? x.back : 0, par: x.side === 'buy' && x.back > 0 && typeof x.par === 'number' && isFinite(x.par) && x.par > 0 ? x.par : 0 }), later(x), x.fx ? parity(x) : {}));
     read(data.receipts, s.receipts, x => Object.assign(party(x), { dir: pick(x.dir, ['in', 'out']), cur: pick(x.cur, ALL_IDS), place: text(x.place, 40), with: Number.isInteger(x.with) && x.with > 0 ? x.with : 0, twin: Number.isInteger(x.twin) && x.twin > 0 ? x.twin : 0 })); // with: the trade it was entered with. twin: the same money at the other customer
     // bank: the user's own account that personal money came to or went from. fix: only sets its balance right.
     const bankOf = x => { const mine = x.dir.startsWith('own-'), bank = mine || (x.dir === 'expense' && x.personal === true) ? cleanName(text(x.bank, 40)) : ''; if (mine && !bank) bad(); return { bank, fix: mine && x.fix === true }; };
