@@ -6,7 +6,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' blob:; manifest-src 'self'; worker-src 'self'; connect-src 'self' https://bprbleqtakmptfauaxhu.supabase.co; base-uri 'none'; form-action 'none'">
 <title>دفتر صرافی</title>
 <meta name="description" content="دفتر خرید و فروش ارز: سود، موجودی و حساب مشتری‌ها. آفلاین هم کار می‌کند و روی گوشی و کامپیوتر همگام می‌شود.">
-<meta name="theme-color" content="#0f1f1b">
+<meta name="theme-color" content="#0b1731">
 <meta name="referrer" content="no-referrer">
 <meta property="og:title" content="دفتر صرافی">
 <meta property="og:description" content="دفتر خرید و فروش ارز: سود، موجودی و حساب مشتری‌ها.">
@@ -17,9 +17,10 @@
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
+<header class="topbar"><img src="icons/bar.png" alt="DANIAL EXCHANGE · صرافی دانیال" width="834" height="132"></header>
 <div class="shell">
   <nav class="nav" aria-label="بخش‌ها">
-    <div class="brand"><img src="icons/danial-192.png" alt="" width="36" height="36"><span>دفتر صرافی</span></div>
+    <div class="brand"><img src="icons/bar.png" alt="DANIAL EXCHANGE · صرافی دانیال" width="834" height="132"></div>
     <a href="#/" data-tab="home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11.5 12 5l8 6.5V19a1 1 0 0 1-1 1h-4v-5H9v5H5a1 1 0 0 1-1-1z"/></svg><span>خانه</span></a>
     <a href="#/trades" data-tab="trades"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h14m-4-4 4 4-4 4M20 16H6m4-4-4 4 4 4"/></svg><span>معاملات</span></a>
     <button class="add" type="button" data-act="new"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>ثبت تازه</span></button>
@@ -35,7 +36,7 @@
 </div>
 <dialog id="dialog" aria-labelledby="dialog-title"></dialog>
 <dialog id="lock" aria-label="قفل برنامه"></dialog>
-<div id="toast" role="status" aria-live="polite"></div>
+<div id="toast" popover="manual" role="status" aria-live="polite"></div>
 <datalist id="names"></datalist>
 <script src="core.js"></script>
 <script src="i18n.js"></script>

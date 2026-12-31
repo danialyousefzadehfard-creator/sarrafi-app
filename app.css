@@ -51,6 +51,8 @@ main { padding: 20px 16px calc(110px + env(safe-area-inset-bottom)); max-width: 
 /* navigation: a bar at the bottom on phones, a side rail on wide screens */
 .nav { position: fixed; z-index: 5; inset: auto 0 0 0; display: grid; grid-template-columns: repeat(5, 1fr); align-items: center; background: var(--card); border-top: 1px solid var(--line); padding: 6px 6px calc(6px + env(safe-area-inset-bottom)); }
 .brand, .wide-only { display: none !important; }
+/* the owner's logo, always in sight: a strip on top of a phone, the head of the rail on a wide screen */
+.topbar { position: sticky; top: 0; z-index: 4; background: #0b1731; padding: calc(7px + env(safe-area-inset-top)) 14px 7px; display: flex; } .topbar img { height: 34px; width: auto; max-width: 100%; display: block; object-fit: contain; }
 .nav a { display: grid; justify-items: center; gap: 1px; padding: 6px 2px; min-height: 48px; border-radius: 12px; color: var(--muted); text-decoration: none; font-size: 11.5px; font-weight: 500; }
 .nav a[aria-current] { color: var(--brand); font-weight: 700; }
 .nav .add { justify-self: center; width: 54px; height: 54px; margin-top: -24px; border: 4px solid var(--bg); box-sizing: content-box; border-radius: 50%; background: var(--brand); color: var(--brand-ink); display: grid; place-items: center; padding: 0; }
@@ -60,8 +62,9 @@ main { padding: 20px 16px calc(110px + env(safe-area-inset-bottom)); max-width: 
   .shell { display: grid; grid-template-columns: 236px minmax(0, 1fr); min-height: 100vh; }
   main { padding: 32px 36px 48px; width: 100%; }
   .nav { position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; align-items: stretch; gap: 4px; padding: 24px 14px; border: 0; border-inline-end: 1px solid var(--line); }
-  .brand { display: flex !important; align-items: center; gap: 10px; font-weight: 750; font-size: 17px; padding: 0 8px 18px; }
-  .brand img { border-radius: 10px; }
+  .topbar { display: none; }
+  .brand { display: block !important; background: #0b1731; border-radius: 13px; padding: 12px 11px; margin-bottom: 14px; }
+  .brand img { display: block; width: 100%; height: auto; }
   .wide-only { display: flex !important; }
   .phone-only { display: none !important; }
   .nav a { display: flex; align-items: center; gap: 12px; padding: 10px 12px; min-height: 0; font-size: 14.5px; }
@@ -183,7 +186,7 @@ dialog .title h2 { font-size: 19px; }
 .actions.wrap { flex-wrap: wrap; } .pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .empty { text-align: center; padding: 36px 16px; display: grid; gap: 12px; justify-items: center; }
 .empty p { color: var(--muted); max-width: 42ch; }
-#toast { position: fixed; z-index: 20; inset-inline: 16px; bottom: calc(104px + env(safe-area-inset-bottom)); display: grid; justify-items: center; pointer-events: none; }
+#toast { position: fixed; z-index: 20; inset: auto; inset-inline: 16px; width: auto; height: auto; margin: 0; padding: 0; border: 0; background: none; color: inherit; overflow: visible; bottom: calc(104px + env(safe-area-inset-bottom)); display: grid; justify-items: center; pointer-events: none; } #toast:empty { display: none; }
 #toast div { pointer-events: auto; background: var(--ink); color: var(--bg); border-radius: 14px; padding: 10px 16px; display: flex; gap: 14px; align-items: center; font-size: 14px; }
 #toast button { background: none; border: 0; font-weight: 750; text-decoration: underline; padding: 6px; }
 @media (min-width: 900px) { #toast { bottom: 28px; } }
@@ -193,7 +196,7 @@ dialog .title h2 { font-size: 19px; }
   @keyframes up { from { transform: translateY(24px); opacity: 0; } }
 }
 @media print {
-  .nav, .tools, #toast, .no-print { display: none !important; }
+  .nav, .topbar, .tools, #toast, .no-print { display: none !important; }
   .shell { display: block; } main { padding: 0; } body { background: #fff; }
   .card { box-shadow: none; break-inside: avoid; }
 }

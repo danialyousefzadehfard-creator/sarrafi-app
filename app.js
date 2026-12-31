@@ -113,6 +113,8 @@
       box.append(b);
     }
     toastBox.replaceChildren(box);
+    // Above an open dialog too, which covers everything that is not shown after it.
+    if (toastBox.showPopover) { try { toastBox.hidePopover(); } catch (e) { /* was not shown */ } try { toastBox.showPopover(); } catch (e) { /* stays where it was */ } }
     clearTimeout(toast.timer);
     if (label !== T('به‌روز کن')) toast.timer = setTimeout(() => toastBox.replaceChildren(), label ? 8000 : 4000);
   }
@@ -440,6 +442,7 @@
       stale: () => [T('نرخ امروز {0} قدیمی است', cur(x.cur)), T('نوشته‌اید {0}، آخرین معامله {1} بوده. کل سرمایه با نرخ قدیمی حساب می‌شود.', num(x.rate), num(x.usual)), btn('rates', T('نرخ امروز'))],
       twice: () => [T('شاید دو بار ثبت شده'), what, edit],
       future: () => [T('تاریخ در آینده است'), what, edit],
+      excess: () => [T('بیشتر از معامله پرداخت شده'), `${esc(x.name)} · ${money(x.amount, x.cur)}<br>${what}`, edit],
       overdue: () => [T('روز تحویلش گذشته'), `${what}<br>${T('قرار بود {0} انجام شود.', dayName(i.due))}`, edit],
       waiting: () => [esc(p.name), `${money(Math.abs(x.amount), x.cur)} ${status(x.amount)} · ${T('از {0}', dayName(x.since))}<br>${T('اگر تحویل شده، فیشش را ثبت کنید.')}`, go(fileLink(p.key), T('پرونده'))],
       limit: () => [T('{0} از سقف اعتبار رد شده', esc(p.name)), money(x.amount), go(fileLink(p.key), T('پرونده'))],
@@ -831,7 +834,7 @@
   function setTheme() {
     const t = pref(THEME) || 'auto', dark = t === 'dark' || (t === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
     document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-    $('meta[name=theme-color]').content = dark ? '#0c1412' : '#eef2ef';
+    $('meta[name=theme-color]').content = matchMedia('(min-width: 900px)').matches ? (dark ? '#0c1412' : '#eef2ef') : '#0b1731'; // the strip with the logo reaches up to it
   }
 
   /* ---------- entry forms ---------- */
@@ -1068,6 +1071,7 @@
     const next = copy(), at = next.trades.findIndex(x => x.n === n);
     if (old && at < 0) { say(T('این مورد دیگر وجود ندارد.')); return; }
     extras(item, next.trades[at]);
+    if (at >= 0) L.moveReceipts(next, next.trades[at], item);
     if (at >= 0) next.trades[at] = Object.assign(item, { n }); else { next.seq = n; next.trades.push(Object.assign(item, { n })); }
     if (!commit(next)) return;
     pref(PARITY, JSON.stringify({ base, quote, by: item.fx.by })); savePicture(item); dialog.close(); render(true); toast(T('ذخیره شد'));
@@ -1126,6 +1130,7 @@
     const next = copy(), at = next.trades.findIndex(x => x.n === n);
     if (old && at < 0) { say(T('این مورد دیگر وجود ندارد.')); return; }
     extras(item, next.trades[at]);
+    if (at >= 0) L.moveReceipts(next, next.trades[at], item);
     if (at >= 0) next.trades[at] = Object.assign(item, { n }); else { next.seq = n; next.trades.push(Object.assign(item, { n })); }
     if (commit(next)) { savePicture(item); dialog.close(); render(true); toast(T('ذخیره شد')); }
   }
@@ -1543,15 +1548,18 @@
     if (other && L.nameKey(other) === L.nameKey(item.customer)) { say(T('طرف دوم باید کس دیگری باشد.')); return; }
     if (mate && !other) { say(T('این فیش با فیش «{0}» جفت است. برای جدا کردن، فیش او را حذف کنید.', mate.customer)); return; }
     // The same receipt entered twice is the usual cause of a wrong balance: warn once, then allow.
-    const print = JSON.stringify([item.ref, item.amount, item.cur, item.dir]);
-    if (kind === 'receipt' && item.ref && repeat !== print && list.some(x => x.n !== n && JSON.stringify([x.ref, x.amount, x.cur, x.dir]) === print)) {
+    // It is the same one with its number, or on the same day for the same customer without it.
+    const print = JSON.stringify([kind, item.ref, item.amount, item.cur, item.dir, item.side, item.rate, L.nameKey(item.customer), item.date]), who = x => L.nameKey(x.customer) === L.nameKey(item.customer) && x.date === item.date;
+    const alike = x => x.n !== n && x.amount === item.amount && x.cur === item.cur && (kind === 'receipt' ? x.dir === item.dir && ((item.ref && x.ref === item.ref) || (who(x) && (!item.ref || !x.ref))) : kind === 'trade' && L.nameKey(item.customer) && x.side === item.side && x.rate === item.rate && who(x) && (x.ref || '') === (item.ref || ''));
+    if (!n && repeat !== print && list.some(alike)) {
       repeat = print;
-      say(T('فیشی با همین شماره و مبلغ قبلاً ثبت شده. اگر تکراری نیست، دوباره ذخیره را بزنید.'));
+      say(kind === 'trade' ? T('همین معامله با همین مشتری امروز ثبت شده. اگر تکراری نیست، دوباره ذخیره را بزنید.') : item.ref && list.some(x => alike(x) && x.ref === item.ref) ? T('فیشی با همین شماره و مبلغ قبلاً ثبت شده. اگر تکراری نیست، دوباره ذخیره را بزنید.') : T('فیشی با همین مبلغ برای همین مشتری در همین روز ثبت شده. اگر تکراری نیست، دوباره ذخیره را بزنید.'));
       return;
     }
     extras(item, list[at]);
     if (staff && list[at] && item.side === 'sell') item.lot = list[at].lot || 0; // staff do not see purchases
     if (kind === 'receipt' && !was) item.with = +form.dataset.with || 0;
+    if (kind === 'trade' && at >= 0) L.moveReceipts(next, Object.assign({}, list[at]), item);
     if (was) Object.assign(item, { with: was.with || 0, twin: 0 });
     if (n) list[at] = Object.assign(item, { n }); else { next.seq = +form.dataset.new; list.push(Object.assign(item, { n: next.seq })); }
     if (other) {
@@ -1854,7 +1862,7 @@
   // Written for the customer, so it says nothing about the user's own profit.
   function statement(key) {
     const c = data().people.find(x => x.key === key), lines = [T('صورت‌حساب {0}', c.name), both(L.today()), ''];
-    L.ALL_IDS.forEach(id => { const b = c.cur[id].balance; if (b) lines.push(`${b > 0 ? T('بدهی شما') : T('طلب شما')}: ${fmt(Math.abs(b))} ${unit(id)}`); });
+    L.ALL_IDS.forEach(id => { const b = c.cur[id].balance; if (b) lines.push(`${b > 0 ? T('بدهی شما') : T('طلب شما')}: ${plainMoney(Math.abs(b), id)}`); });
     if (lines.length === 3) lines.push(T('حساب تسویه است.'));
     return lines.join('\n');
   }
@@ -1871,7 +1879,7 @@
     const day = x => { const j = L.toJalali(x.date); return [`${j.y}/${String(j.m).padStart(2, '0')}/${String(j.d).padStart(2, '0')}`, x.date]; };
     const c = L.compute(state), dates = [T('تاریخ شمسی'), T('تاریخ میلادی')];
     const rows = {
-      trades: () => [dates.concat(T('نوع'), T('ارز'), T('مقدار'), T('نرخ'), T('مبلغ'), T('سود'), T('مشتری'), T('رسید'), T('تسویه شده'), T('توضیح'), T('شهر'), T('ارز دوم'), T('مقدار دوم'), T('شهر دوم'), T('همکار'), T('مقدار با همکار'), T('سود ارزی'))].concat(c.rows.map(t => day(t).concat(t.side === 'swap' || t.side === 'deal' ? T('تبدیل') : t.side === 'buy' ? T('خرید') : T('فروش'), label(t.cur), t.amount, t.rate, t.total, t.profit === null ? '' : t.profit, t.customer, t.ref, t.settled ? T('بله') : '', t.note, t.place || '', t.cur2 ? cur(t.cur2) : '', t.amount2 || '', t.place2 || '', t.partner || '', t.amount3 || '', t.gain || ''))),
+      trades: () => [dates.concat(T('نوع'), T('ارز'), T('مقدار'), T('نرخ'), T('مبلغ'), T('سود'), T('مشتری'), T('رسید'), T('تسویه شده'), T('توضیح'), T('شهر'), T('ارز دوم'), T('مقدار دوم'), T('شهر دوم'), T('همکار'), T('مقدار با همکار'), T('سود ارزی'), T('ریت خرید'), T('ریت فروش'), T('روز تحویل'))].concat(c.rows.map(t => day(t).concat(t.side === 'swap' || t.side === 'deal' ? T('تبدیل') : t.side === 'buy' ? T('خرید') : T('فروش'), label(t.cur), t.amount, t.rate, t.total, t.profit === null ? '' : t.profit, t.customer, t.ref, t.settled ? T('بله') : '', t.note, t.place || '', t.cur2 ? cur(t.cur2) : '', t.amount2 || '', t.place2 || '', t.partner || '', t.amount3 || '', t.gain || '', (t.fx && t.fx.buy) || '', (t.fx && t.fx.sell) || '', t.due || ''))),
       receipts: () => [dates.concat(T('نوع'), T('مشتری'), T('مبلغ'), T('ارز'), T('رسید'), T('توضیح'), T('شهر'))].concat(state.receipts.slice().sort(L.inOrder).map(r => day(r).concat(r.dir === 'in' ? T('دریافت') : T('پرداخت'), r.customer, r.amount, label(r.cur), r.ref, r.note, r.place || ''))),
       moves: () => [dates.concat(T('نوع'), T('مبلغ'), T('ارز'), T('بابت'), T('شهر'))].concat(c.moves.map(m => day(m).concat(m.personal ? T('خرج شخصی') : T(MOVES[m.dir]), m.amount, label(m.cur), m.note, m.place || '')))
     }[list]();

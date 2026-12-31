@@ -128,7 +128,9 @@
 
   /* A trade may be written as a sum of toman: toman holds that sum, exactly, and amount is what it
      buys at the rate, rounded to what people really hand over. */
-  const tomanOf = x => x.toman || clean(x.amount * x.rate);
+  // Nobody pays a part of a toman, so a trade comes to whole ones; what is left of less than one
+  // would keep a paid account open for good.
+  const tomanOf = x => x.toman || (x.amount * x.rate < 1 ? clean(x.amount * x.rate) : Math.round(x.amount * x.rate));
   function amountFor(toman, rate, id) { const k = id === 'GOLD' || id === 'COIN' ? 1000 : 100; return Math.round(toman / rate * k) / k; }
 
   const OPENING = -1; // the lot of the opening balance
@@ -175,7 +177,7 @@
       if (rate) last[id] = rate;
       if (rate && !c.avg) lots[id].forEach(l => { l.rate = rate; });
       cover(id, amount, rate || c.avg, x);
-      if (left > 0) lots[id].push({ n: x.n, qty: left, rate: rate || c.avg, say: x.toman ? x.rate : 0, date: x.date });
+      if (left > 0) lots[id].push({ n: x.n, qty: left, rate: rate || c.avg, say: x.side === 'buy' ? x.rate : 0, date: x.date });
       level(id);
     }
     /* What went out before it came in gets its true cost from what comes in now, oldest first.
@@ -184,7 +186,7 @@
       let left = amount;
       shorts[id] = shorts[id].filter(s => {
         const qty = Math.min(s.qty, left);
-        if (qty > 0) { left = clean(left - qty); s.qty = clean(s.qty - qty); s.settle(qty, rate, { n: x.n, qty, rate, say: x.toman ? x.rate : rate, date: x.date }); }
+        if (qty > 0) { left = clean(left - qty); s.qty = clean(s.qty - qty); s.settle(qty, rate, { n: x.n, qty, rate, say: x.side === 'buy' ? x.rate : rate, date: x.date }); }
         if (!(s.qty > 0)) return false;
         if (rate > 0) s.settle(s.qty, rate, null);
         return true;
@@ -293,7 +295,7 @@
         const total = tomanOf(x), buy = x.side === 'buy';
         const known = c.avg > 0, extra = {}, row = Object.assign({}, x);
         let p = null;
-        if (buy) { row.out = []; bought.set(x.n, row); add(x.cur, x.amount, x.toman ? total / x.amount : x.rate, x); }
+        if (buy) { row.out = []; bought.set(x.n, row); add(x.cur, x.amount, total === x.amount * x.rate ? x.rate : total / x.amount, x); }
         else {
           let cost = 0;
           const sale = (more, found) => {
@@ -656,15 +658,21 @@
       const last = l.slice(-3).map(x => x.rate).sort((a, b) => a - b), usual = l.length < 3 ? l.length && l[l.length - 1].rate : last[1];
       if (usual && state.rates[id] && c.cash[id].qty && Math.abs(state.rates[id] / usual - 1) > 0.02) add(3, 'stale', id + usual, { cur: id, rate: state.rates[id], usual });
     });
-    const twice = (items, list, print) => { const seen = new Map(); items.forEach(x => { const k = JSON.stringify(print(x)); if (seen.has(k)) add(2, 'twice', x.n, { item: x, list, first: seen.get(k) }); else seen.set(k, x); }); };
-    twice(state.receipts, 'receipt', r => [nameKey(r.customer), r.dir, r.cur, r.amount, r.date, r.ref]);
+    const twice = (items, list, print, alike) => { const seen = new Map(); items.forEach(x => { const k = JSON.stringify(print(x)); if (seen.has(k) && (!alike || alike(seen.get(k), x))) add(2, 'twice', x.n, { item: x, list, first: seen.get(k) }); else seen.set(k, x); }); };
+    // A receipt written once with its number and once without is still the same receipt.
+    twice(state.receipts, 'receipt', r => [nameKey(r.customer), r.dir, r.cur, r.amount, r.date], (a, b) => !a.ref || !b.ref || a.ref === b.ref);
     twice(state.trades, 'trade', t => [nameKey(t.customer), nameKey(t.partner), t.side, t.dir, t.cur, t.amount, t.rate, t.cur2, t.amount2, t.date, t.ref, t.lot]);
     state.trades.map(x => [x, 'trade']).concat(state.receipts.map(x => [x, 'receipt']), state.moves.map(x => [x, 'move'])).forEach(([x, list]) => { if (x.date > now) add(2, 'future', x.n, { item: x, list }); });
     pending(state).filter(t => t.item.due < now).forEach(t => add(3, 'overdue', t.item.n + t.item.due, { item: t.item, list: 'trade' }));
+    const expected = new Set(pending(state).flatMap(t => t.legs.filter(l => l.left).map(l => l.key + l.cur)));
+    // More paid for a trade than it came to: a slip, or money that belongs to another trade.
+    const tied = new Map();
+    state.receipts.forEach(r => { if (r.with) tied.set(r.with, (tied.get(r.with) || []).concat(r)); });
+    state.trades.filter(t => tied.has(t.n)).forEach(t => legs(t).forEach(l => { const got = tied.get(t.n).filter(r => nameKey(r.customer) === nameKey(l.name) && r.cur === l.cur && r.dir === l.dir).reduce((a, r) => a + r.amount, 0); if (got > l.amount + (l.cur === 'IRT' ? 1 : 0.01)) add(2, 'excess', t.n + l.name + l.cur, { item: t, list: 'trade', name: l.name, cur: l.cur, amount: clean(got - l.amount) }); }));
     const open = ages(state, c.rows), late = addDays(now, -3);
     people.forEach(p => {
       const since = open.get(p.key) || {};
-      CUR_IDS.forEach(id => { if (since[id] && since[id] <= late && Math.abs(p.cur[id].balance) > 0.005) add(3, 'waiting', p.key + id + since[id], { person: p, cur: id, amount: p.cur[id].balance, since: since[id] }); });
+      CUR_IDS.forEach(id => { if (since[id] && since[id] <= late && !expected.has(p.key + id) && Math.abs(p.cur[id].balance) > 0.005) add(3, 'waiting', p.key + id + since[id], { person: p, cur: id, amount: p.cur[id].balance, since: since[id] }); });
       if (p.limit) { const w = worth(state, c, Object.fromEntries(ALL_IDS.map(id => [id, p.cur[id].balance]))).total; if (w > p.limit) add(2, 'limit', p.key, { person: p, amount: w - p.limit }); }
     });
     const names = people.map(p => ({ p, s: plainName(p.name) }));
@@ -678,7 +686,9 @@
   function breaksClosed(state, next) {
     if (!state.closed) return false;
     const print = s => ['trades', 'receipts', 'moves'].flatMap(l => s[l].filter(x => x.date <= state.closed).map(x => l + JSON.stringify([x.n, x.date, x.side, x.dir, x.cur, x.amount, x.rate, x.toman || 0, x.cur2, x.amount2, x.amount3, !!x.settled, !!x.settled2, x.lot || 0, x.personal === true, !nameKey(x.customer), !nameKey(x.partner)]))).sort().join();
-    return print(state) !== print(next);
+    // So does what was there before the first of them. Names may be put together: only sums count.
+    const start = s => JSON.stringify([s.opening, ALL_IDS.map(id => clean(s.people.reduce((a, p) => a + ((p.debts && p.debts[id]) || 0), 0)))]);
+    return print(state) !== print(next) || start(state) !== start(next);
   }
 
   /* Every sale of a period beside the purchase it came out of: from whom at which rate, to whom at
@@ -836,6 +846,13 @@
     return state;
   }
 
+  /* A trade given to another customer takes the receipts entered with it along; those of the
+     other side stay. was: the trade before. */
+  function moveReceipts(state, was, now) {
+    ['customer', 'partner'].forEach(f => { const from = nameKey(was[f]), to = cleanName(now[f]); if (from && nameKey(to) && from !== nameKey(to)) state.receipts.forEach(r => { if (r.with === was.n && nameKey(r.customer) === from) r.customer = to; }); });
+    return state;
+  }
+
   // Sets what was open with a customer before this ledger; 0 removes it. Adds the customer if new.
   function setDebt(state, name, id, amount) {
     let p = state.people.find(x => nameKey(x.name) === nameKey(name));
@@ -869,5 +886,5 @@
   }
   const toCsv = table => '\ufeff' + table.map(r => r.map(csvCell).join(',')).join('\r\n');
 
-  root.Ledger = { CURRENCIES, CUR_IDS, ALL_IDS, CALENDARS, emptyState, toLatinDigits, parseNum, guessNumber, cleanName, nameKey, intlPhone, isIso, addDays, toJalali, fromJalali, today, inOrder, compute, lotsFor, OPENING, amountFor, tomanOf, customers, inHand, byCity, gains, expenses, capital, sheet, legs, parityTrade, pending, flows, audit, breaksClosed, daily, matched, readBackup, savePerson, removePerson, discard, restore, tidy, history, statement, ages, AGES, GROUPS, aging, worth, profile, near, addPeople, setDebt, toCsv };
+  root.Ledger = { CURRENCIES, CUR_IDS, ALL_IDS, CALENDARS, emptyState, toLatinDigits, parseNum, guessNumber, cleanName, nameKey, intlPhone, isIso, addDays, toJalali, fromJalali, today, inOrder, compute, lotsFor, OPENING, amountFor, tomanOf, customers, inHand, byCity, gains, expenses, capital, sheet, legs, parityTrade, pending, flows, audit, breaksClosed, daily, matched, readBackup, savePerson, moveReceipts, removePerson, discard, restore, tidy, history, statement, ages, AGES, GROUPS, aging, worth, profile, near, addPeople, setDebt, toCsv };
 })(typeof window !== 'undefined' ? window : globalThis);
