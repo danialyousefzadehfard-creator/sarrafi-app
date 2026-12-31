@@ -243,6 +243,30 @@
 
   /* ---------- pages ---------- */
 
+  /* ---------- the market ---------- */
+
+  const clock = ms => new Intl.DateTimeFormat(lang === 'tr' ? 'tr-TR' : 'fa-IR', { hour: '2-digit', minute: '2-digit' }).format(ms);
+  const fine4 = x => `<span class="num">${new Intl.NumberFormat(lang === 'tr' ? 'tr-TR' : 'fa-IR', { maximumFractionDigits: 4 }).format(x)}</span>`;
+  // Dollar and lira at a glance: in toman, and one against the other both ways.
+  function marketCard() {
+    const r = state.rates, ab = L.crossRate(state, 'USD', 'TRY'), ut = L.crossRate(state, 'USDT', 'TRY'), at = state.crossAt || 0;
+    if (staff || (!ab && !r.USD)) return '';
+    const cell = (name, value, sub) => (value ? `<div><dt>${name}</dt><dd>${value}</dd>${sub ? `<span class="small muted">${sub}</span>` : ''}</div>` : ''), old = at && Date.now() - at > 3600000;
+    return `<section class="card market"><header><h2>${T('بازار الان')}</h2><span class="small ${old ? 'bad' : 'muted'}">${at ? `${isoOf(at) === L.today() ? '' : dayName(isoOf(at)) + ' · '}${T('ساعت {0}', clock(at))}` : ''}</span></header>
+      <dl>${cell(T('دلار'), r.USD ? num(r.USD) : '', T('تومان'))}${cell(T('لیر'), r.TRY ? num(r.TRY) : '', T('تومان'))}${cell(T('تتر'), r.USDT ? num(r.USDT) : '', T('تومان'))}${cell(T('۱ دلار'), ab ? fine4(ab) : '', T('لیر'))}${cell(T('۱ لیر'), ab ? fine4(1 / ab) : '', T('دلار'))}${cell(T('۱ تتر'), ut ? fine4(ut) : '', T('لیر'))}</dl>
+      <div class="actions wrap">${btn('sources', T('منبع‌ها'))}${btn('market-now', T('به‌روز کردن'))}${btn('rates', T('نرخ امروز'))}</div>${state.auto ? '' : `<p class="small muted">${T('نرخ تومانی را خودتان نوشته‌اید و خودکار عوض نمی‌شود. از «نرخ امروز» خودکارش کنید.')}</p>`}</section>`;
+  }
+  const isoOf = ms => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tehran', year: 'numeric', month: '2-digit', day: '2-digit' }).format(ms);
+  // What each source says, side by side, so that the user can judge them.
+  async function openSources() {
+    show(`<form>${titleBar(T('منبع‌های نرخ'))}<p class="muted" role="status">${T('چند لحظه صبر کنید…')}</p></form>`);
+    let x;
+    try { x = await S.marketRates(); } catch (e) { const p = dialog.querySelector('[role=status]'); if (p) p.textContent = why(e); return; }
+    if (!dialog.querySelector('[role=status]')) return;
+    const list = x.sources || {}, part = (key, title, show1) => (list[key] && list[key].length ? `<h3>${title}</h3><table><tbody>${list[key].slice().sort((a, b) => b.live - a.live).map(q => `<tr><td>${esc(q.name)}<br><span class="small muted">${q.live ? T('زنده') : T('روزانه')} · ${isoOf(Date.parse(q.at)) === L.today() ? T('ساعت {0}', clock(Date.parse(q.at))) : dayName(isoOf(Date.parse(q.at)))}</span></td><td>${show1(q.rate)}</td></tr>`).join('')}</tbody></table>` : '');
+    dialog.innerHTML = `<form>${titleBar(T('منبع‌های نرخ'))}${part('USDTRY', T('۱ دلار به لیر'), fine4)}${part('USDTTRY', T('۱ تتر به لیر'), fine4)}${part('USD', T('دلار به تومان'), v => num(Math.round(v)))}${part('TRY', T('لیر به تومان'), v => num(Math.round(v)))}${part('USDT', T('تتر به تومان'), v => num(Math.round(v)))}<p class="small muted">${T('ریت از منبع زنده گرفته می‌شود و با منبع‌های روزانه کنترل می‌شود؛ عددی که با بقیه نخواند کنار می‌رود. این نرخ بازار است؛ نرخ نقدی صرافی‌ها ممکن است کمی فرق کند.')}</p><div class="actions">${btn('close', T('بستن'))}</div></form>`;
+  }
+
   /* ---------- trades for tomorrow ---------- */
 
   // The price is agreed today; goods and money change hands on the day chosen here.
@@ -469,7 +493,7 @@
       short: () => [T('فروش بدون خرید'), `${what}<br>${T('بیشتر از موجودی فروخته شده و سودش تخمینی است. وقتی خریدش را ثبت کنید، خودش درست می‌شود.')}`, edit],
       rate: () => [T('نرخ عجیب'), `${what}<br>${T('نرخ‌های نزدیکش حدود {0} است.', num(x.usual))}`, edit],
       stale: () => [T('نرخ امروز {0} قدیمی است', cur(x.cur)), T('نوشته‌اید {0}، آخرین معامله {1} بوده. کل سرمایه با نرخ قدیمی حساب می‌شود.', num(x.rate), num(x.usual)), btn('rates', T('نرخ امروز'))],
-      twice: () => [T('شاید دو بار ثبت شده'), what, edit],
+      twice: () => [T('شاید دو بار ثبت شده'), what + (i.hidden || x.first.hidden ? `<br><span class="bad">${T('یکی از این دو فقط پنهان شده، نه حذف؛ پس هنوز شمرده می‌شود.')}</span>` : ''), edit + btn('remove', T('حذف'), { cls: 'danger', attrs: `data-kind="${x.list}" data-n="${(x.first.hidden ? x.first : i).n}"` })],
       future: () => [T('تاریخ در آینده است'), what, edit],
       excess: () => [T('بیشتر از معامله پرداخت شده'), `${esc(x.name)} · ${money(x.amount, x.cur)}<br>${what}`, edit],
       overdue: () => [T('روز تحویلش گذشته'), `${what}<br>${T('قرار بود {0} انجام شود.', dayName(i.due))}`, edit],
@@ -503,7 +527,7 @@
       if (priceless.length) html += `<div class="notice line"><span>${T('نرخ امروز {0} را بنویسید تا طلب و بدهی قبلی آن در کل سرمایه حساب شود.', priceless.map(cur).join(lang === 'tr' ? ', ' : '، '))}</span>${btn('rates', T('نرخ امروز'))}</div>`;
       if (c.unpriced.length) html += `<div class="notice line"><span>${T('نرخ امروز {0} را بنویسید تا سود و هزینه آن به تومان هم حساب شود.', c.unpriced.map(cur).join(lang === 'tr' ? ', ' : '، '))}</span>${btn('rates', T('نرخ امروز'))}</div>`;
       const last = pref(BACKUP), account = S.status();
-      html += quickButton('quickcard');
+      html += marketCard() + quickButton('quickcard');
       html += dueCard();
       if (wrong) html += `<div class="notice line"><span>${T('{0} مورد در حساب‌ها باید بررسی شود.', fmt(wrong))}</span><a class="btn" href="#/audit">${T('کنترل حساب‌ها')}</a></div>`;
       if (!account.on && state.trades.length) html += `<div class="notice line"><span>${T('برای داشتن همین داده‌ها روی گوشی و کامپیوتر، وارد حساب شوید.')}</span><a class="btn" href="#/settings">${T('ورود')}</a></div>`;
@@ -1076,7 +1100,8 @@
     form.querySelector('[data-say=base]').textContent = T('مقدار به {0}', unit(base)); form.querySelector('[data-say=quote]').textContent = T('مقدار به {0}', unit(quote));
     text('#size-label', `${T('مقدار')} (${unit(by === 'base' ? base : quote)})`); text('#city1', T('شهر {0} (اختیاری)', cur(base))); text('#city2', T('شهر {0} (اختیاری)', cur(quote)));
     text('#bought', ''); text('#sold', '');
-    const one = `<p class="small muted">${T('ریت یعنی ۱ {0} چند {1} است.', cur(base), cur(quote))}</p>`;
+    const live = base === quote ? { rate: 0 } : L.market(state, base, quote, L.today(), Date.now());
+    const one = `<p class="small muted">${T('ریت یعنی ۱ {0} چند {1} است.', cur(base), cur(quote))}${live.live ? ` ${T('ریت زنده بازار الان {0} است.', fine4(live.rate))}` : ''}</p>`;
     if (!item) { text('#sum', one); return; }
     const next = copy(), n = +form.dataset.n || +form.dataset.new, deal = item.side === 'deal';
     next.trades = next.trades.filter(t => t.n !== n).concat(Object.assign({}, item, { n }));
@@ -1228,10 +1253,11 @@
     let x = readRound(form);
     say('#by-cur', T('به {0}', unit(x.a))); say('#amount-label', `${T('مقدار')} (${form.querySelector('[name=by]:checked').value === 'toman' ? T('تومان') : unit(x.a)})`); say('#amount2-label', `${T('مقدار')} (${unit(x.b)})`);
     // Which of the two is quoted in the other follows from the rates, or from today's.
-    const dear = (x.rate2 || state.rates[x.b] || 0) >= (x.rate || state.rates[x.a] || 0), base = dear ? x.b : x.a, quote = dear ? x.a : x.b, m = x.a === x.b ? { rate: 0 } : L.market(state, base, quote, L.today());
+    const day0 = readDate(new FormData(form)) || L.today();
+    const dear = (x.rate2 || state.rates[x.b] || 0) >= (x.rate || state.rates[x.a] || 0), base = dear ? x.b : x.a, quote = dear ? x.a : x.b, m = x.a === x.b ? { rate: 0 } : L.market(state, base, quote, day0, Date.now()), own = L.market(state, base, quote, day0);
     say('#par-label', T('ریت بازار: ۱ {0} چند {1}؟', cur(base), cur(quote)));
     if (!f.par.value || f.par.dataset.auto === f.par.value) { f.par.value = m.rate ? exact(m.rate) : ''; f.par.dataset.auto = f.par.value; x = readRound(form); }
-    say('#par-from', f.par.value && f.par.dataset.auto === f.par.value ? (m.own ? T('از آخرین معامله ریت خودتان. اگر امروز فرق دارد، درستش کنید.') : T('از نرخ تومانی امروز دو ارز. اگر ریت دقیق را می‌دانید، همان را بنویسید.')) : '');
+    say('#par-from', f.par.value && f.par.dataset.auto === f.par.value ? (m.live ? T('ریت زنده بازار، ساعت {0}.', clock(state.crossAt)) + (own.own ? ' ' + T('آخرین ریت خودتان {0} بود.', fmt(own.rate)) : '') : m.own ? T('از آخرین معامله ریت خودتان. اگر امروز فرق دارد، درستش کنید.') : T('از نرخ تومانی امروز دو ارز. اگر ریت دقیق را می‌دانید، همان را بنویسید.')) : '');
     f.amount2.placeholder = x.sale && !f.amount2.value ? exact(x.buy.amount) : T('خالی یعنی با همه پولش');
     say('#sold', x.sale ? `${plainMoney(x.sale.amount, x.a)} = ${plainMoney(L.tomanOf(x.sale), 'IRT')}` : ''); say('#bought', x.buy ? `${plainMoney(x.buy.amount, x.b)} = ${plainMoney(L.tomanOf(x.buy), 'IRT')}` : '');
     if (!x.sale) { $('#sum').innerHTML = `<div><span class="muted">${T('سود')}</span><b>—</b></div>`; return; }
@@ -1495,7 +1521,8 @@
     const at = `data-kind="${kind}" data-n="${n}"`, people = s => new Map(L.customers(s, L.compute(s).rows).map(p => [p.key, p])), now = people(state), then = people(Object.assign({}, state, { [list]: state[list].filter(y => y.n !== n) }));
     const say = p => (p ? L.ALL_IDS.filter(id => Math.abs(p.cur[id].balance) > 0.005).map(id => `${money(Math.abs(p.cur[id].balance), id)} ${status(p.cur[id].balance)}`).join(' · ') : '') || T('تسویه شده');
     const names = staff ? [] : [...new Set([x.customer, x.partner].map(v => L.nameKey(v)).filter(Boolean))].map(k => `<div class="small"><b>${esc(now.get(k).name)}</b><br><span class="muted">${T('الان')}:</span> ${say(now.get(k))}<br><span class="muted">${T('بعد از حذف کامل')}:</span> ${say(then.get(k))}</div>`).join('');
-    show(`<form>${titleBar(T('حذف'))}${x.hidden ? '' : `<div class="choice"><b>${T('فقط از لیست بردار')}</b><p class="small muted">${T('دیگر در تراکنش‌ها دیده نمی‌شود، ولی مانده، طلب، بدهی، صندوق و سود عوض نمی‌شود.')}</p>${btn('hide', T('از لیست بردار'), { cls: 'primary', attrs: at })}</div>`}
+    const twice = !staff && L.audit(state, L.compute(state), L.customers(state, L.compute(state).rows), L.today()).some(f => f.kind === 'twice' && (f.item.n === n || f.first.n === n));
+    show(`<form>${titleBar(T('حذف'))}${twice ? `<p class="notice">${T('این یکی دو بار ثبت شده. اگر تکراری است «حذف کامل» را بزنید؛ با برداشتن از لیست، هنوز در حساب شمرده می‌شود.')}</p>` : ''}${x.hidden ? `<p class="notice">${T('این تراکنش فقط از لیست برداشته شده و هنوز در مانده و صندوق شمرده می‌شود.')}</p>` : `<div class="choice"><b>${T('فقط از لیست بردار')}</b><p class="small muted">${T('دیگر در تراکنش‌ها دیده نمی‌شود، ولی مانده، طلب، بدهی، صندوق و سود عوض نمی‌شود.')}</p>${btn('hide', T('از لیست بردار'), { cls: 'primary', attrs: at })}</div>`}
       <div class="choice"><b>${T('حذف کامل')}</b><p class="small muted">${T('انگار هیچ‌وقت ثبت نشده؛ مانده و صندوق هم عوض می‌شود. تا ۳۰ روز از سطل زباله برمی‌گردد.')}</p>${names}${btn('delete', T('حذف کامل'), { cls: 'danger', attrs: at })}</div></form>`);
   }
   // Marks entries as left out of the lists, or back in them. ids: [kind, n].
@@ -1613,7 +1640,7 @@
     $('#par').hidden = !g;
     if (!g) return;
     $('#par-label').textContent = T('ریت بازار: ۱ {0} چند {1}؟', cur(g.base), cur(g.quote));
-    if (!par.value || par.dataset.auto === par.value) { const m = L.market(state, g.base, g.quote, day); par.value = m.rate ? exact(m.rate) : ''; par.dataset.auto = par.value; }
+    if (!par.value || par.dataset.auto === par.value) { const m = L.market(state, g.base, g.quote, day, Date.now()); par.value = m.rate ? exact(m.rate) : ''; par.dataset.auto = par.value; }
   }
   // The lines of a round in a form: what the dearer currency came to, and the gain three ways.
   function roundLines(g) {
@@ -1735,7 +1762,7 @@
 
   function openRates() {
     show(`<form novalidate data-kind="rates">${titleBar(T('نرخ امروز'))}<p class="muted">${T('فقط برای حساب کردن کل سرمایه. خانه خالی یعنی میانگین خرید.')}</p>
-      ${check('auto', T('هر ساعت خودکار از بازار آزاد بگیر'), state.auto)}<div>${btn('market', T('گرفتن نرخ بازار'))}</div>
+      ${check('auto', T('خودکار از بازار آزاد بگیر (هر ۵ دقیقه)'), state.auto)}<div>${btn('market', T('گرفتن نرخ بازار'))}</div>
       ${L.CUR_IDS.map(id => field(id === 'GOLD' ? T('یک گرم طلا (تومان)') : `${cur(id)} (${T('تومان')})`, id, exact(state.rates[id]), N)).join('')}<p class="error" role="alert"></p><div class="actions"><button class="btn primary">${T('ذخیره')}</button></div></form>`);
   }
 
@@ -1755,19 +1782,24 @@
     say(T('چند لحظه صبر کنید…'));
     try { const { rates } = await S.marketRates(); L.CUR_IDS.forEach(id => { if (rates[id] > 0) form.elements[id].value = exact(rates[id]); }); say(''); } catch (e) { say(why(e)); }
   }
-  // Without being asked: once an hour at most, and never over rates the user wrote.
-  let asking = false;
-  async function autoRates() {
-    const due = () => state.auto && !staff && !broken && !document.hidden && (!L.CUR_IDS.some(id => state.rates[id]) || Date.now() - (+pref(RATES_AT) || 0) > 3600000);
+  /* Without being asked: every five minutes while the app is in sight. The world's rates always;
+     toman prices only while the user has not written their own. */
+  let asking = false, heard = 0;
+  async function autoRates(now) {
+    const due = () => !staff && !broken && !document.hidden && (now === true || Date.now() - (+pref(RATES_AT) || 0) > 300000 || (state.auto && !L.CUR_IDS.some(id => state.rates[id])));
     if (asking || !due()) return;
     asking = true;
     try {
-      const { rates } = await S.marketRates();
+      const x = await S.marketRates();
       if (!due()) return;
-      pref(RATES_AT, String(Date.now()));
-      const next = copy();
-      L.CUR_IDS.forEach(id => { if (rates[id] > 0) next.rates[id] = rates[id]; });
-      if (JSON.stringify(next.rates) !== JSON.stringify(state.rates) && commit(next)) refresh();
+      pref(RATES_AT, String(Date.now())); heard = Date.now();
+      const next = copy(), far = (a, b) => Math.abs((a || 0) / (b || 1) - 1) > 0.0002, before = JSON.stringify(state.rates);
+      if (state.auto) L.CUR_IDS.forEach(id => { if (x.rates[id] > 0) next.rates[id] = x.rates[id]; });
+      const cross = Object.fromEntries(Object.entries(x.cross || {}).filter(([id, v]) => L.CUR_IDS.includes(id) && v > 0)), time = Date.parse(x.at) || 0;
+      // Every device writes these to the account, so not for a change that nobody would see.
+      const moved = JSON.stringify(next.rates) !== before || Object.keys(cross).some(id => far(cross[id], (state.cross || {})[id])) || (time && time - (state.crossAt || 0) > 1800000);
+      if (Object.keys(cross).length) Object.assign(next, { cross: Object.assign({}, state.cross, cross), crossAt: time });
+      if (moved && commit(next)) refresh();
     } catch (e) { /* offline or no answer: the last rates stay */ } finally { asking = false; }
   }
 
@@ -2092,6 +2124,7 @@
       const say = s => { const p = dialog.querySelector('[role=status]'); if (p) p.textContent = s; };
       try { const url = URL.createObjectURL(await S.getPhoto(doc)), img = dialog.querySelector('.full'); if (img) { img.onload = () => URL.revokeObjectURL(url); img.src = url; } say(''); } catch (e) { say(T('عکس پیدا نشد. شاید هنوز از دستگاه دیگر نرسیده.')); }
     },
+    sources: () => openSources(), 'market-now': async () => { const was = heard; await autoRates(true); toast(heard > was ? T('نرخ‌ها به‌روز شد') : T('به سرور وصل نشد. اینترنت را ببینید و دوباره بزنید.')); },
     round: () => openRound(),
     quick: b => openPair(b.dataset.name ? { customer: b.dataset.name } : {}),
     'flow-go': b => flowGo(+b.dataset.n),
@@ -2270,9 +2303,9 @@
   // The shortcut on the app's icon.
   if (location.hash === '#/quick') { history.replaceState(null, '', '#/'); if (!staff) openPair(); }
   showLock();
-  autoRates(); setInterval(autoRates, 60000);
+  autoRates(); setInterval(() => autoRates(), 60000);
   cardPicture(); // so that it is here when a statement is made offline
-  document.addEventListener('visibilitychange', autoRates);
+  document.addEventListener('visibilitychange', () => autoRates());
   S.start(changed => {
     if (changed) { load(); cardPicture(); }
     if (S.status().phase === 'removed') { if (dialog.open) dialog.close(); render(); toast(T('دسترسی شما به این دفتر قطع شده است.')); return; }

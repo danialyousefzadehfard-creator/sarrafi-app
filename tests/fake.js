@@ -1,6 +1,6 @@
 /* A pretend server for the tests: the same answers as the real one, held in the test page. */
 if (parent !== window && location.hostname === 'localhost') {
-  const F = parent.FAKE = parent.FAKE || { users: {}, rows: {}, tokens: {}, down: false, calls: 0, sent: [], members: {}, invites: {}, recovery: {}, photos: {}, rates: null };
+  const F = parent.FAKE = parent.FAKE || { users: {}, rows: {}, tokens: {}, down: false, calls: 0, sent: [], members: {}, invites: {}, recovery: {}, photos: {}, rates: null, cross: null, sources: null };
   const real = window.fetch.bind(window);
   window.fetch = async (url, o) => {
     if (!String(url).startsWith('https://')) return real(url, o);
@@ -15,7 +15,7 @@ if (parent !== window && location.hostname === 'localhost') {
     if (u.pathname === '/auth/v1/token' && body.refresh_token) { const e = F.tokens[body.refresh_token]; if (!e) return answer(400, { error_code: 'refresh_token_not_found' }); delete F.tokens[body.refresh_token]; return session(e); }
     if (u.pathname === '/auth/v1/token') return F.users[body.email] === body.password ? session(body.email) : answer(400, { error_code: 'invalid_credentials' });
     if (u.pathname === '/auth/v1/logout') { delete F.tokens[bearer]; return answer(204); }
-    if (u.pathname === '/functions/v1/rates') return F.rates ? answer(200, { at: '', rates: F.rates }) : answer(502, { error_code: 'no_rates' });
+    if (u.pathname === '/functions/v1/rates') return F.rates ? answer(200, { at: F.cross ? new Date().toISOString() : '', rates: F.rates, cross: F.cross || {}, sources: F.sources || {} }) : answer(502, { error_code: 'no_rates' });
     if (u.pathname === '/functions/v1/recover') { if (!F.recovery[body.email] || F.recovery[body.email] !== body.hash) return answer(400, { error_code: 'bad_code' }); F.users[body.email] = body.password; delete F.recovery[body.email]; return answer(200, { ok: true }); }
     const who = F.tokens[bearer];
     if (!who) return answer(401, { code: 'PGRST301' });

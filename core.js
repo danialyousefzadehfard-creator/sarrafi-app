@@ -23,7 +23,7 @@
   function emptyState() {
     const opening = { IRT: 0 }, rates = {};
     CUR_IDS.forEach(id => { opening[id] = { qty: 0, rate: 0 }; rates[id] = 0; });
-    return { v: 2, seq: 0, opening, rates, trades: [], receipts: [], moves: [], people: [], counts: [], trash: [], auto: true, contact: { phone: '', whatsapp: '', address: '', card: '' }, closed: '' };
+    return { v: 2, seq: 0, opening, rates, trades: [], receipts: [], moves: [], people: [], counts: [], trash: [], auto: true, contact: { phone: '', whatsapp: '', address: '', card: '' }, closed: '', cross: {}, crossAt: 0 };
   }
 
   /* ---------- text and numbers ---------- */
@@ -621,9 +621,17 @@
     const eff = bought ? got / gave : gave / got, size = bought ? buy.amount : tomanOf(buy) / gave, par = buy.par || 0, gain = par ? clean(size * (bought ? par - eff : eff - par)) : null;
     return { base, quote, bought, eff, par, gain, inBase: par ? clean(gain / par) : null, toman: par ? clean(gain * Math.min(got, gave)) : null };
   }
-  /* The market's rate between two currencies: the user's own last trade at a rate, if it is at most
-     two days old, else today's toman rates one against the other. 0 when neither is known. */
-  function market(state, base, quote, on) {
+  // Between two currencies on the world market: how much of quote one of base is; 0 when not known.
+  function crossRate(state, base, quote) {
+    const of = id => (id === 'USD' ? 1 : (state.cross || {})[id] || 0), a = of(base), b = of(quote);
+    return a && b ? Math.round(b / a * 1e4) / 1e4 : 0;
+  }
+  /* The market's rate between two currencies. For today it is the world market's, if fetched within
+     the last twelve hours; else the user's own last trade at a rate, if it is at most two days old;
+     else that day's toman rates one against the other. 0 when nothing is known. */
+  function market(state, base, quote, on, now) {
+    const live = now && on === today() && now - (state.crossAt || 0) < 12 * 3600000 ? crossRate(state, base, quote) : 0;
+    if (live) return { rate: live, own: false, live: true };
     const t = state.trades.filter(x => x.fx && x.fx.base === base && [x.cur, x.cur2].includes(quote) && x.date <= on && x.date >= addDays(on, -2)).sort(inOrder).pop();
     if (t) return { rate: t.fx.buy && t.fx.sell ? (t.fx.buy + t.fx.sell) / 2 : t.fx.buy || t.fx.sell, own: true };
     const a = state.rates[base], b = state.rates[quote];
@@ -746,6 +754,9 @@
       if (o[id]) s.opening[id] = { qty: num(o[id].qty), rate: num(o[id].rate) };
       if (r[id] !== undefined) s.rates[id] = num(r[id]);
     });
+    // The world market: how much of each currency one dollar is, and when that was (ms).
+    CUR_IDS.forEach(id => { const v = data.cross && data.cross[id]; if (id !== 'USD' && typeof v === 'number' && isFinite(v) && v > 0) s.cross[id] = v; });
+    s.crossAt = Number.isInteger(data.crossAt) && data.crossAt > 0 ? data.crossAt : 0;
     s.closed = isIso(data.closed) ? data.closed : ''; // entries up to this day are final
     // Rates come from the market by themselves, unless the user has written their own.
     s.auto = data.auto === undefined ? !CUR_IDS.some(id => s.rates[id]) : data.auto !== false;
@@ -907,5 +918,5 @@
   }
   const toCsv = table => '\ufeff' + table.map(r => r.map(csvCell).join(',')).join('\r\n');
 
-  root.Ledger = { CURRENCIES, CUR_IDS, ALL_IDS, CALENDARS, emptyState, toLatinDigits, parseNum, guessNumber, cleanName, nameKey, intlPhone, isIso, addDays, toJalali, fromJalali, today, inOrder, compute, lotsFor, OPENING, amountFor, tomanOf, customers, inHand, byCity, gains, expenses, capital, sheet, legs, parityTrade, round, market, pending, flows, audit, breaksClosed, daily, matched, readBackup, savePerson, moveReceipts, removePerson, discard, restore, tidy, history, statement, ages, AGES, GROUPS, aging, worth, profile, near, addPeople, setDebt, toCsv };
+  root.Ledger = { CURRENCIES, CUR_IDS, ALL_IDS, CALENDARS, emptyState, toLatinDigits, parseNum, guessNumber, cleanName, nameKey, intlPhone, isIso, addDays, toJalali, fromJalali, today, inOrder, compute, lotsFor, OPENING, amountFor, tomanOf, customers, inHand, byCity, gains, expenses, capital, sheet, legs, parityTrade, round, market, crossRate, pending, flows, audit, breaksClosed, daily, matched, readBackup, savePerson, moveReceipts, removePerson, discard, restore, tidy, history, statement, ages, AGES, GROUPS, aging, worth, profile, near, addPeople, setDebt, toCsv };
 })(typeof window !== 'undefined' ? window : globalThis);

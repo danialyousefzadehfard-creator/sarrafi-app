@@ -265,3 +265,6 @@ dialog .flow { padding-bottom: 0; } .flow section { display: grid; gap: 14px; mi
 .rowtools { padding: 0 4px 12px; } .rowtools .btn, .txtools .btn { min-height: 38px; padding: 6px 14px; font-size: 13.5px; } .txtools { margin-bottom: 12px; }
 .choice { border: 1px solid var(--line); border-radius: 15px; padding: 14px; display: grid; gap: 10px; }
 .half { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 4px; } .half .btn { min-height: 40px; padding: 6px 14px; font-size: 13.5px; flex: none; } .half b { font-weight: 650; }
+.market dl { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 10px; margin: 0 0 14px; } .market dt { font-size: 12.5px; color: var(--muted); } .market dd { margin: 0; font-weight: 720; font-size: 18px; } .market .btn { min-height: 38px; padding: 6px 14px; font-size: 13.5px; } .market p { margin-top: 10px; }
+@media (min-width: 700px) { .market dl { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
+dialog table td:last-child { text-align: end; }
