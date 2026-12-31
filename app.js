@@ -122,7 +122,11 @@
   const btn = (act, label, o) => `<button type="button" class="btn ${(o && o.cls) || ''}" data-act="${act}" ${(o && o.attrs) || ''}>${o && o.icon ? icon(ICON[o.icon]) : ''}${label}</button>`;
   const head = (title, tools) => `<div class="head"><h1>${title}</h1><div class="tools">${tools || ''}</div></div>`;
   // Whether an entry has a picture and, for the owner, which member of staff wrote it.
-  const dueMark = x => (x.due && !x.done ? `</span><span class="after"><span class="badge ${x.due < L.today() ? 'watch' : 'partner'}">${x.due === L.addDays(x.date, 1) ? T('فردایی') : T('تحویل')} · ${dayName(x.due)}</span>` : '');
+  // Trades for a later day that are not all paid and delivered, worked out once for each state.
+  let dueFor = null, dueList = [];
+  function dues() { if (dueFor !== state) { dueFor = state; dueList = L.pending(state); } return dueList; }
+  const waits = x => !!x.due && dues().some(t => t.item.n === x.n);
+  const dueMark = x => (waits(x) ? `</span><span class="after"><span class="badge ${x.due < L.today() ? 'watch' : 'partner'}">${x.due === L.addDays(x.date, 1) ? T('فردایی') : T('تحویل')} · ${dayName(x.due)}</span>` : '');
   const marks = x => dueMark(x) + (x.after ? `</span><span class="after">${x.after}` : '') + (x.photo ? ` <span class="clip no-print">${icon(ICON.photo)}</span>` : '') + (x.by && !staff ? `<span class="no-print"> · ${T('ثبت: {0}', esc(x.by))}</span>` : '');
   const row = (kind, x, tag, label, title, sub, side, under) => `<li><button type="button" class="row" data-act="edit" data-kind="${kind}" data-n="${x.n}">
     <span class="tag ${tag}">${label}</span><span class="main"><b>${title}</b><span>${sub}${marks(x)}</span></span><span class="side"><b>${side}</b>${under}</span></button></li>`;
@@ -233,42 +237,28 @@
   const NEED_NAME = () => T('برای معامله فردایی نام طرف حساب را بنویسید.');
   // Checks and completes an entry whose form has the choice; gives what is wrong, or ''.
   function laterThan(item, f, name) {
-    item.due = readDue(f, name, item.date); item.done = false;
+    item.due = readDue(f, name, item.date);
     if (!item.due) return '';
     item.settled = false; if (item.side === 'deal') item.settled2 = false;
     return L.nameKey(item.customer) && (item.side !== 'deal' || L.nameKey(item.partner)) ? '' : NEED_NAME();
   }
-  const keepDone = (item, was) => { if (was && was.done && was.due === item.due) item.done = true; };
 
+  /* What is still to come and to go of the trades for a later day. Nothing here settles a trade:
+     each half shrinks by the receipts entered for it, whole or in parts, on whatever day, and the
+     trade leaves the card when nothing is left. */
   function dueCard() {
-    const all = L.pending(state), now = L.today();
+    const all = dues(), now = L.today();
     if (!all.length) return '';
-    const group = iso => (iso < now ? T('عقب‌افتاده') : dayName(iso)), days = [...new Set(all.map(t => group(t.due)))];
+    const group = iso => (iso < now ? T('از روزهای قبل مانده') : dayName(iso)), days = [...new Set(all.map(t => group(t.item.due)))];
+    const half = (t, l) => {
+      const moved = Math.round((l.amount - l.left) * 1e6) / 1e6, take = l.dir === 'in', name = t.item.partner ? ` · ${esc(l.name)}` : '';
+      return `<div class="half"><span>${l.left ? `<b>${T(take ? '{0} باید بگیرم' : '{0} باید بدهم', money(l.left, l.cur))}</b>${name}${moved > 0 ? `<br><span class="small muted">${T(take ? '{0} از {1} گرفته‌ام' : '{0} از {1} داده‌ام', money(moved, l.cur), money(l.amount, l.cur))}</span>` : ''}` : `<span class="good">✓ ${T(take ? '{0} گرفتم' : '{0} دادم', money(l.amount, l.cur))}</span>${name}`}</span>${l.left ? btn('new', take ? T('ثبت دریافت') : T('ثبت پرداخت'), { attrs: `data-kind="receipt" data-with="${t.item.n}" data-name="${esc(l.name)}" data-cur="${l.cur}" data-dir="${l.dir}" data-amount="${l.left}"` }) : ''}</div>`;
+    };
     return `<section class="card dues"><header><h2>${T('معاملات فردایی')}</h2><span class="muted">${fmt(all.length)}</span></header>${days.map(g => {
-      const list = all.filter(t => group(t.due) === g), sum = L.flows(list), side = o => L.ALL_IDS.filter(id => o[id]).map(id => money(o[id], id)).join(' · ') || '—';
-      return `<div class="dueday${list[0].due < now ? ' late' : ''}"><h3>${g}${g !== T('عقب‌افتاده') && greg(list[0].due) ? ' · ' + both(list[0].due) : ''}</h3><p class="small"><span class="good">${T('باید بگیرم')}</span> ${side(sum.in)}<br><span class="bad">${T('باید بدهم')}</span> ${side(sum.out)}</p><ul class="list">${list.map(t => `<li class="duerow"><button type="button" class="row flat2" data-act="edit" data-kind="trade" data-n="${t.n}"><span class="main"><b>${dueTitle(t)}</b><span>${[t.customer, t.partner].filter(Boolean).map(esc).join(' · ')}${t.rate ? ` · ${T('نرخ')} ${num(t.rate)}` : ''}</span></span></button><div class="actions">${btn('due-finish', T('انجام شد'), { icon: 'check', attrs: `data-n="${t.n}"` })}${btn('due-shift', T('یک روز عقب'), { attrs: `data-n="${t.n}"` })}</div></li>`).join('')}</ul></div>`; }).join('')}</section>`;
+      const list = all.filter(t => group(t.item.due) === g), sum = L.flows(list), side = o => L.ALL_IDS.filter(id => o[id]).map(id => money(o[id], id)).join(' · ') || '—', due = list[0].item.due;
+      return `<div class="dueday${due < now ? ' late' : ''}"><h3>${g}${due >= now && greg(due) ? ' · ' + both(due) : ''}</h3><p class="small"><span class="good">${T('باید بگیرم')}</span> ${side(sum.in)}<br><span class="bad">${T('باید بدهم')}</span> ${side(sum.out)}</p><ul class="list">${list.map(t => `<li class="duerow"><button type="button" class="row flat2" data-act="edit" data-kind="trade" data-n="${t.item.n}"><span class="main"><b>${dueTitle(t.item)}</b><span>${[t.item.customer, t.item.partner].filter(Boolean).map(esc).join(' · ')}${t.item.rate ? ` · ${T('نرخ')} ${num(t.item.rate)}` : ''}${due < now ? ` · ${dayName(t.item.due)}` : ''}</span></span></button>${t.legs.map(l => half(t, l)).join('')}</li>`).join('')}</ul></div>`; }).join('')}<p class="small muted">${T('هر فیشی که برای این مشتری‌ها ثبت کنید، خودش از اینجا کم می‌شود. وقتی هر دو طرف کامل شد، معامله از لیست می‌رود.')}</p></section>`;
   }
   const dueTitle = t => `${t.side === 'buy' ? T('خرید') : t.side === 'sell' ? T('فروش') : T('تبدیل')} ${money(t.amount, t.cur)}`;
-  // What is still to be recorded of each half, after receipts already made with this trade.
-  function dueLegs(t) {
-    return L.legs(t).map(l => { const k = L.nameKey(l.name), got = state.receipts.filter(r => r.with === t.n && L.nameKey(r.customer) === k && r.cur === l.cur && r.dir === l.dir).reduce((a, r) => a + r.amount, 0); return Object.assign(l, { left: Math.round((l.amount - got) * 1e6) / 1e6 }); });
-  }
-  function openFinish(n) {
-    const t = state.trades.find(x => x.n === n), all = t && dueLegs(t).map((l, i) => Object.assign(l, { i })).filter(l => l.left > 0);
-    if (!t) return;
-    show(`<form novalidate data-kind="finish" data-n="${n}">${titleBar(T('انجام معامله'))}<p><b>${dueTitle(t)}</b> · ${[t.customer, t.partner].filter(Boolean).map(esc).join(' · ')}</p>${all.length ? `<p class="muted small">${T('برای هر کدام یک فیش ثبت می‌شود. اگر فیشی را قبلاً زده‌اید، تیکش را بردارید.')}</p>${all.map(l => check('leg' + l.i, `${T(l.dir === 'in' ? '{0} گرفتم' : '{0} دادم', money(l.left, l.cur))}${t.partner ? ' · ' + esc(l.name) : ''}`, true)).join('')}${dateFields(L.today(), T('تاریخ'))}` : `<p class="muted">${T('فیش‌های این معامله قبلاً ثبت شده است.')}</p>`}<p class="error" role="alert"></p><div class="actions"><button class="btn primary">${T('ثبت و تمام')}</button></div></form>`);
-  }
-  function saveFinish(form) {
-    const f = new FormData(form), n = +form.dataset.n, next = copy(), t = next.trades.find(x => x.n === n), day = f.has('jd') ? readDate(f) : L.today(), say = s => { form.querySelector('.error').textContent = s; };
-    if (!t || t.done) { say(T('این مورد دیگر وجود ندارد.')); return; }
-    if (!day) { say(T('این ماه چنین روزی ندارد؛ تاریخ را درست کنید.')); return; }
-    let id = newN();
-    const made = dueLegs(t).map((l, i) => (l.left > 0 && f.get('leg' + i) ? { n: id++, date: day, note: '', cur: l.cur, amount: l.left, customer: l.name, ref: '', dir: l.dir, place: '', with: n, twin: 0, photo: '', by: staff ? S.status().name : '' } : null)).filter(Boolean);
-    t.done = true; next.receipts.push(...made); next.seq = Math.max(next.seq, id);
-    if (!commit(next)) return;
-    dialog.close(); render(true);
-    toast(T('انجام شد؛ {0} فیش ثبت شد', fmt(made.length)), T('برگردان'), () => { const back = copy(), ids = new Set(made.map(r => r.n)), was = back.trades.find(x => x.n === n); back.receipts = back.receipts.filter(r => !ids.has(r.n)); if (was) was.done = false; if (commit(back)) render(true); });
-  }
 
   // What someone on the staff sees: their own entries and no sums.
   function staffHome() {
@@ -450,7 +440,7 @@
       stale: () => [T('نرخ امروز {0} قدیمی است', cur(x.cur)), T('نوشته‌اید {0}، آخرین معامله {1} بوده. کل سرمایه با نرخ قدیمی حساب می‌شود.', num(x.rate), num(x.usual)), btn('rates', T('نرخ امروز'))],
       twice: () => [T('شاید دو بار ثبت شده'), what, edit],
       future: () => [T('تاریخ در آینده است'), what, edit],
-      overdue: () => [T('روز تحویلش گذشته'), `${what}<br>${T('قرار بود {0} انجام شود.', dayName(i.due))}`, btn('due-finish', T('انجام شد'), { attrs: `data-n="${i.n}"` })],
+      overdue: () => [T('روز تحویلش گذشته'), `${what}<br>${T('قرار بود {0} انجام شود.', dayName(i.due))}`, edit],
       waiting: () => [esc(p.name), `${money(Math.abs(x.amount), x.cur)} ${status(x.amount)} · ${T('از {0}', dayName(x.since))}<br>${T('اگر تحویل شده، فیشش را ثبت کنید.')}`, go(fileLink(p.key), T('پرونده'))],
       limit: () => [T('{0} از سقف اعتبار رد شده', esc(p.name)), money(x.amount), go(fileLink(p.key), T('پرونده'))],
       names: () => [T('شاید یک نفر با دو نام'), `«${esc(p.name)}» · «${esc(x.other.name)}»<br>${T('اگر یکی هستند، نام یکی را مثل دیگری بنویسید تا حسابشان یکی شود.')}`, btn('person', T('ویرایش'), { attrs: `data-key="${esc(x.other.key)}"` })],
@@ -499,7 +489,7 @@
     },
 
     trades() {
-      const rows = newest(L.compute(state).rows).filter(t => seen(t) && (!filters.side || filters.side === 'hidden' || t.side === filters.side || (filters.side === 'due' && t.due && !t.done) || (filters.side === 'swap' && t.side === 'deal')) && (!filters.cur || t.cur === filters.cur || t.cur2 === filters.cur) && matches(t));
+      const rows = newest(L.compute(state).rows).filter(t => seen(t) && (!filters.side || filters.side === 'hidden' || t.side === filters.side || (filters.side === 'due' && waits(t)) || (filters.side === 'swap' && t.side === 'deal')) && (!filters.cur || t.cur === filters.cur || t.cur2 === filters.cur) && matches(t));
       return head(T('معاملات'), quickButton('') + btn('new', T('تبدیل ارز'), { attrs: 'data-kind="swap"' }) + (staff ? '' : btn('new', T('ریت'), { attrs: 'data-kind="swap" data-side="parity"' })) + btn('new', T('معامله تازه'), { cls: 'primary', icon: 'plus' })) + filterBar([['', T('همه')], ['buy', T('خرید')], ['sell', T('فروش')], ['swap', T('تبدیل')], ['due', T('فردایی')], ['hidden', T('پنهان‌شده‌ها')]], false) + results(rows, tradeRow, T('معامله‌ای پیدا نشد.'));
     },
 
@@ -1077,7 +1067,7 @@
     if (usual && (now > usual * 1.2 || now < usual / 1.2) && form.dataset.odd !== key) { form.dataset.odd = key; say(T('ریت {0} با {1} خیلی فرق دارد. اگر درست است، دوباره ذخیره را بزنید.', exact(now), exact(usual))); return; }
     const next = copy(), at = next.trades.findIndex(x => x.n === n);
     if (old && at < 0) { say(T('این مورد دیگر وجود ندارد.')); return; }
-    extras(item, next.trades[at]); keepDone(item, next.trades[at]);
+    extras(item, next.trades[at]);
     if (at >= 0) next.trades[at] = Object.assign(item, { n }); else { next.seq = n; next.trades.push(Object.assign(item, { n })); }
     if (!commit(next)) return;
     pref(PARITY, JSON.stringify({ base, quote, by: item.fx.by })); savePicture(item); dialog.close(); render(true); toast(T('ذخیره شد'));
@@ -1135,7 +1125,7 @@
     if (picked === 'wait') { say(T('عکس هنوز آماده نشده؛ چند لحظه بعد دوباره بزنید.')); return; }
     const next = copy(), at = next.trades.findIndex(x => x.n === n);
     if (old && at < 0) { say(T('این مورد دیگر وجود ندارد.')); return; }
-    extras(item, next.trades[at]); keepDone(item, next.trades[at]);
+    extras(item, next.trades[at]);
     if (at >= 0) next.trades[at] = Object.assign(item, { n }); else { next.seq = n; next.trades.push(Object.assign(item, { n })); }
     if (commit(next)) { savePicture(item); dialog.close(); render(true); toast(T('ذخیره شد')); }
   }
@@ -1221,7 +1211,7 @@
     const boxes = [...form.querySelectorAll('.sale[data-i]')], written = get('amount'), rate = get('rate'), sales = boxes.map(b => ({ i: b.dataset.i, written: get('amount' + b.dataset.i), rate: get('rate' + b.dataset.i) }));
     const empty = sales.filter(s => s.written === null), rest = Math.round(((written || 0) - sales.reduce((a, s) => a + (s.written || 0), 0)) * 1e6) / 1e6;
     if (empty.length === 1) empty[0].written = rest;
-    const make = (side, k, w, r, i, lot) => Object.assign({ n: n + k, date: day, cur: id, photo: '', by: '', side, rate: r, amount: toman ? L.amountFor(w, r, id) : w, toman: toman ? w : 0, customer: L.cleanName(f.get('customer' + i)), settled: false, lot, due: readDue(f, 'when' + i, day), done: false }, extraOf(f, i));
+    const make = (side, k, w, r, i, lot) => Object.assign({ n: n + k, date: day, cur: id, photo: '', by: '', side, rate: r, amount: toman ? L.amountFor(w, r, id) : w, toman: toman ? w : 0, customer: L.cleanName(f.get('customer' + i)), settled: false, lot, due: readDue(f, 'when' + i, day) }, extraOf(f, i));
     const good = (w, r) => w > 0 && r > 0 && (!toman || L.amountFor(w, r, id) > 0);
     const amountError = T('مقدار را با عدد بیشتر از صفر بنویسید.'), rateError = T('نرخ را با عدد بیشتر از صفر بنویسید.');
     const first = !(written > 0) ? amountError : !(rate > 0) ? rateError : !good(written, rate) ? amountError : !day ? T('این ماه چنین روزی ندارد؛ تاریخ را درست کنید.') : readDue(f, 'when', day) && !L.cleanName(f.get('customer')) ? NEED_NAME() : '';
@@ -1256,7 +1246,7 @@
     const bare = x.trades.filter(t => !t.customer).length, later = x.trades.some(t => t.due);
     let hint = box.parentNode.querySelector('.bare');
     if (!hint) { hint = document.createElement('p'); hint.className = 'bare muted small'; box.after(hint); }
-    hint.textContent = [bare ? T('طرفی که نامش را ننوشته‌اید، نقدی و تسویه حساب می‌شود.') : '', later ? T('دریافت و پرداخت معامله فردایی را روز خودش از صفحه خانه با «انجام شد» ثبت کنید.') : ''].filter(Boolean).join(' ');
+    hint.textContent = [bare ? T('طرفی که نامش را ننوشته‌اید، نقدی و تسویه حساب می‌شود.') : '', later ? T('دریافت و پرداخت معامله فردایی را هر وقت انجام شد، از صفحه خانه ثبت کنید.') : ''].filter(Boolean).join(' ');
     box.parentNode.querySelector('.actions').hidden = !named.length;
   }
   function readPays(form, x) {
@@ -1436,7 +1426,7 @@
     const curs = (kind === 'trade' ? L.CUR_IDS : L.ALL_IDS).map(id => [id, label(id)]);
     repeat = '';
     const top = { trade: () => seg('side', sides(!item), x.side), receipt: () => seg('dir', [['in', T('دریافت از مشتری')], ['out', T('پرداخت به مشتری')]], x.dir), move: () => seg('dir', [['expense', T('هزینه')], ['in', T('واریز')], ['out', T('برداشت')]], x.dir) }[kind]();
-    show(`<form novalidate data-kind="${kind}" data-n="${item ? item.n : ''}" data-new="${item ? '' : newN()}">${titleBar(item ? T('ویرایش {0}', NAMES[kind]) : T('ثبت تازه'))}
+    show(`<form novalidate data-kind="${kind}" data-with="${(!item && preset && preset.with) || ''}" data-n="${item ? item.n : ''}" data-new="${item ? '' : newN()}">${titleBar(item ? T('ویرایش {0}', NAMES[kind]) : T('ثبت تازه'))}
       ${item ? '' : seg('kind', Object.entries(NAMES), kind, 'tabs')}${top}${seg('cur', curs, x.cur, 'grid')}
       ${kind === 'trade' ? `${unitSeg(item ? (item.toman ? 'toman' : 'cur') : preset && preset.amount && !preset.unit ? 'cur' : preset && preset.unit)}<div class="pair">${field('<span class="unit"></span>', 'amount', exact(x.toman || x.amount), N)}${field(T('نرخ (تومان)'), 'rate', exact(x.rate), N)}</div>${staff ? '' : `<label class="field" id="lots" data-lot="${x.lot || 0}" hidden><span>${T('از کدام خرید')}</span><select name="lot"></select></label>`}<div class="sum" id="sum"></div>` : field(T('مبلغ'), 'amount', exact(x.amount), N)}${goldHelp()}
       ${kind === 'move' ? '' : field(kind === 'trade' ? T('مشتری (اختیاری)') : T('مشتری'), 'customer', x.customer, 'list="names" maxlength="80"')}
@@ -1450,7 +1440,8 @@
     if (kind === 'trade') preview();
     if (kind === 'receipt') paintTwin();
     showWhere(); showGold();
-    if (!item) dialog.querySelector('[name=amount]').focus();
+    // What is left stands there already: typing puts what really came in its place.
+    if (!item) { const amount = dialog.querySelector('[name=amount]'); amount.focus(); if (preset && preset.with) amount.select(); }
   }
 
   // Personal spending touches no box, so it has no city.
@@ -1560,7 +1551,7 @@
     }
     extras(item, list[at]);
     if (staff && list[at] && item.side === 'sell') item.lot = list[at].lot || 0; // staff do not see purchases
-    if (kind === 'trade') keepDone(item, list[at]);
+    if (kind === 'receipt' && !was) item.with = +form.dataset.with || 0;
     if (was) Object.assign(item, { with: was.with || 0, twin: 0 });
     if (n) list[at] = Object.assign(item, { n }); else { next.seq = +form.dataset.new; list.push(Object.assign(item, { n: next.seq })); }
     if (other) {
@@ -1771,7 +1762,7 @@
   // What an entry was, in words for the customer.
   function describe(l, key) {
     if (l.count) return T('جمع {0} تراکنش دیگر', fmt(l.count));
-    const x = l.item, m = plainMoney, end = s => (s ? ' · ' + T('تسویه شده') : x.due && !x.done ? ' · ' + T('تحویل {0}', date(x.due)) : '');
+    const x = l.item, m = plainMoney, end = s => (s ? ' · ' + T('تسویه شده') : waits(x) ? ' · ' + T('تحویل {0}', date(x.due)) : '');
     if (l.kind === 'receipt') return (x.dir === 'in' ? T('دریافت از شما: {0}', m(x.amount, x.cur)) : T('پرداخت به شما: {0}', m(x.amount, x.cur))) + (x.ref ? ' · ' + T('رسید {0}', digits(x.ref)) : '');
     if (x.side === 'swap') return T('به شما {0}، از شما {1}', m(x.amount, x.cur), m(x.amount2, x.cur2)) + (x.fx ? ` · ${T('ریت')} ${exact(x.fx.buy || x.fx.sell)}` : '') + end(x.settled);
     if (x.side === 'deal') {
@@ -1931,7 +1922,7 @@
     'books-open': () => confirmBox(T('باز کردن حساب‌ها'), T('معامله‌ها و فیش‌های روزهای بسته دوباره قابل تغییر می‌شود.'), T('باز کردن'), () => { const next = copy(); next.closed = ''; if (commit(next)) render(true); }), 'month-pdf': () => monthPdf(),
     'lock-set': () => openLock(), 'lock-off': () => confirmBox(T('برداشتن قفل'), T('برنامه بدون رمز باز می‌شود.'), T('برداشتن قفل'), () => { localStorage.removeItem(LOCK); render(true); }),
     'lock-forgot': () => showLock(true), 'lock-back': () => showLock(),
-    new: b => { const x = b.dataset, preset = {}; if (x.name) preset.customer = x.name; if (x.cur) preset.cur = x.cur; if (x.dir) preset.dir = x.dir; if (x.amount) preset.amount = +x.amount; if (x.side) preset.side = x.side; if (x.lot) preset.lot = +x.lot; openForm(x.kind || 'trade', null, preset); },
+    new: b => { const x = b.dataset, preset = {}; if (x.name) preset.customer = x.name; if (x.cur) preset.cur = x.cur; if (x.dir) preset.dir = x.dir; if (x.amount) preset.amount = +x.amount; if (x.side) preset.side = x.side; if (x.lot) preset.lot = +x.lot; if (x.with) preset.with = +x.with; openForm(x.kind || 'trade', null, preset); },
     edit: b => { const x = state[LISTS[b.dataset.kind]].find(y => y.n === +b.dataset.n); if (x) openForm(b.dataset.kind, x); },
     person: b => openPerson(b.dataset.key),
     'person-delete': b => {
@@ -1987,8 +1978,6 @@
       if (old) { setHidden(ids, false); return; }
       confirmBox(T('پنهان کردن تراکنش‌ها'), T('{0} تراکنشی که الان در لیست می‌بینید از لیست برداشته می‌شود. مانده، طلب و بدهی عوض نمی‌شود و هر وقت خواستید برمی‌گردد.', fmt(ids.length)), T('پنهان کن'), () => setHidden(ids, true));
     },
-    'due-finish': b => openFinish(+b.dataset.n),
-    'due-shift': b => { const next = copy(), t = next.trades.find(x => x.n === +b.dataset.n), now = L.today(), was = t && t.due; if (!t) return; t.due = L.addDays(was > now ? was : now, 1); if (commit(next)) { render(true); toast(T('رفت برای {0}', dayName(t.due)), T('برگردان'), () => { const back = copy(), y = back.trades.find(x => x.n === t.n); if (y) y.due = was; if (commit(back)) render(true); }); } },
     'sale-off': b => { const box = b.closest('.sale'); shots.delete(box.dataset.i); box.remove(); previewPair(); },
     'fill-name': b => { dialog.querySelector(`[name=${b.closest('.recent').dataset.for}]`).value = b.textContent; previewPair(); },
     'fill-rate': b => { dialog.querySelector('[name=rate]').value = exact(+b.dataset.v); previewPair(); },
@@ -2061,7 +2050,7 @@
     e.preventDefault();
     // Pressed twice: the first one has saved and closed the form, so the second must do nothing.
     if (dialog.contains(e.target) && !dialog.open) return;
-    const f = e.target, save = { person: savePerson, people: savePeople, rates: saveRates, old: saveOld, swap: saveSwap, parity: saveParity, pair: savePair, finish: saveFinish, lock: saveLock, unlock, 'unlock-password': unlockPassword, password: changePassword, join, recover, login: x => login(x, !!e.submitter && e.submitter.value === 'new') }[f.dataset.kind];
+    const f = e.target, save = { person: savePerson, people: savePeople, rates: saveRates, old: saveOld, swap: saveSwap, parity: saveParity, pair: savePair, lock: saveLock, unlock, 'unlock-password': unlockPassword, password: changePassword, join, recover, login: x => login(x, !!e.submitter && e.submitter.value === 'new') }[f.dataset.kind];
     if (f.id === 'count') saveCount(f); else if (f.id === 'opening') saveOpening(f); else if (f.id === 'contact') saveContact(f); else if (f.id === 'close-books') closeBooks(f); else if (save) save(f); else if (f.dataset.kind) saveEntry(f);
   });
 

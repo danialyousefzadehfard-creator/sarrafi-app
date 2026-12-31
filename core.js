@@ -619,9 +619,23 @@
     return Object.assign({ side: 'swap', rate: 0, customer: buy ? seller : buyer, fx }, buy ? { cur: quote, amount: q, cur2: base, amount2: b } : { cur: base, amount: b, cur2: quote, amount2: q });
   }
 
-  // Agreed but not yet delivered, the earliest first; and what a list of them brings in and takes.
-  const pending = state => state.trades.filter(t => t.due && !t.done).sort((a, b) => (a.due < b.due ? -1 : a.due > b.due ? 1 : inOrder(a, b)));
-  function flows(list) { const out = { in: {}, out: {} }; list.forEach(t => legs(t).forEach(l => { out[l.dir][l.cur] = clean((out[l.dir][l.cur] || 0) + l.amount); })); return out; }
+  /* Trades for a later day whose money or goods have not all changed hands, the earliest first:
+     { item, legs }, each leg with what is still left of it. Toman and currency may come on
+     different days and in parts, so nothing is ever ticked off: the receipts say what has moved.
+     A receipt made for a trade (with) counts for that one. The others go, in their order, to the
+     same customer's earliest trade that waits for that currency, that way, since before them. */
+  function pending(state) {
+    const list = state.trades.filter(t => t.due).sort((a, b) => (a.due < b.due ? -1 : a.due > b.due ? 1 : inOrder(a, b))).map(item => ({ item, legs: legs(item).map(l => Object.assign(l, { key: nameKey(l.name), left: l.amount })) }));
+    if (!list.length) return [];
+    const pay = (t, r, amount) => t.legs.reduce((rest, l) => { if (l.key !== nameKey(r.customer) || l.cur !== r.cur || l.dir !== r.dir) return rest; const part = Math.min(l.left, rest); l.left = clean(l.left - part); return clean(rest - part); }, amount);
+    const free = [];
+    state.receipts.slice().sort(inOrder).forEach(r => { const own = r.with && list.find(t => t.item.n === r.with), rest = own ? pay(own, r, r.amount) : r.amount; if (rest > 0 && (own || !r.with || !state.trades.some(t => t.n === r.with))) free.push([r, rest]); });
+    free.forEach(([r, amount]) => { let rest = amount; list.forEach(t => { if (rest > 0 && t.item.n < r.n && t.item.date <= r.date) rest = pay(t, r, rest); }); });
+    // Less than a toman, or half a cent, is nobody's debt.
+    list.forEach(t => t.legs.forEach(l => { if (l.left < (l.cur === 'IRT' ? 1 : 0.005)) l.left = 0; }));
+    return list.filter(t => t.legs.some(l => l.left));
+  }
+  function flows(list) { const out = { in: {}, out: {} }; list.forEach(t => t.legs.forEach(l => { if (l.left) out[l.dir][l.cur] = clean((out[l.dir][l.cur] || 0) + l.left); })); return out; }
 
   /* What an accountant would look for. Each finding has a level (1 wrong, 2 likely wrong,
      3 worth knowing), a kind, a key that names it for good, and what it is about. */
@@ -646,7 +660,7 @@
     twice(state.receipts, 'receipt', r => [nameKey(r.customer), r.dir, r.cur, r.amount, r.date, r.ref]);
     twice(state.trades, 'trade', t => [nameKey(t.customer), nameKey(t.partner), t.side, t.dir, t.cur, t.amount, t.rate, t.cur2, t.amount2, t.date, t.ref, t.lot]);
     state.trades.map(x => [x, 'trade']).concat(state.receipts.map(x => [x, 'receipt']), state.moves.map(x => [x, 'move'])).forEach(([x, list]) => { if (x.date > now) add(2, 'future', x.n, { item: x, list }); });
-    pending(state).filter(t => t.due < now).forEach(t => add(2, 'overdue', t.n + t.due, { item: t, list: 'trade' }));
+    pending(state).filter(t => t.item.due < now).forEach(t => add(3, 'overdue', t.item.n + t.item.due, { item: t.item, list: 'trade' }));
     const open = ages(state, c.rows), late = addDays(now, -3);
     people.forEach(p => {
       const since = open.get(p.key) || {};
@@ -720,8 +734,8 @@
     const party = x => ({ customer: cleanName(text(x.customer, 80)), ref: toLatinDigits(text(x.ref, 4)).replace(/\D/g, '') });
     const swapped = x => Object.assign(party(x), { side: 'swap', cur: pick(x.cur, CUR_IDS), rate: num(x.rate), settled: x.settled === true, cur2: pick(x.cur2, CUR_IDS), amount2: pos(x.amount2), place: text(x.place, 40), place2: text(x.place2, 40) });
     const dealt = x => Object.assign(swapped(Object.assign({}, x, { rate: 0 })), { side: 'deal', dir: pick(x.dir, ['in', 'out']), partner: cleanName(text(x.partner, 80)), amount3: pos(x.amount3), settled2: x.settled2 === true });
-    // due: the day it is to be delivered and paid, when that is not at once. done: that has happened.
-    const later = x => ({ due: isIso(x.due) ? x.due : '', done: isIso(x.due) && x.done === true });
+    // due: the day it is to be delivered and paid, when that is not at once.
+    const later = x => ({ due: isIso(x.due) ? x.due : '' });
     // fx: written as a rate between two currencies. One base is buy when bought and sell when sold,
     // 0 for a side that has not happened; by says which of the two the size was written in.
     const parity = x => {
