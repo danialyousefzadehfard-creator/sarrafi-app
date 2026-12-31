@@ -15,7 +15,7 @@
   // uid: whose data this is ('' = no account). pending: path -> number of the change. cursor: last rev fetched.
   // rates: rates have a row of their own since version 8; this device sends its own if the account has none.
   // v goes up when entries get a new field or currency: an older version left it out, so all is fetched again.
-  const V = 22;
+  const V = 23;
   const meta = () => { const m = get(META) || { uid: '', cursor: 0, count: 0, pending: {} }; if (m.v !== V) { if (m.uid && !(m.v >= 8)) m.rates = true; m.v = V; m.cursor = 0; } return m; };
   const fail = code => Object.assign(new Error(code), { code });
 

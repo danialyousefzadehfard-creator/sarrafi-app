@@ -274,3 +274,12 @@ dialog table td:last-child { text-align: end; }
 .why .row b { white-space: normal; } .why .side { flex: none; }
 .why header { flex-wrap: wrap; } .ownbank .big { font-size: 26px; font-weight: 700; margin: 6px 0 14px; }
 .flip { display: grid; grid-template-columns: 1fr auto; gap: 12px; align-items: end; }
+@media screen and (max-width: 560px) {
+  .fold thead { display: none; } .fold, .fold tbody, .fold tfoot { display: block; }
+  .fold tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 12px; padding: 12px 0; border-bottom: 1px solid var(--line); } .fold tr:last-child { border-bottom: 0; }
+  .fold td { border: 0; padding: 0; white-space: normal; overflow-wrap: anywhere; } .fold td:first-child, .statement.fold td:nth-child(2), .statement.fold td:last-child { grid-column: 1 / -1; } .fold td:first-child { font-weight: 650; } .fold td:empty { display: none; }
+  .books td { font-size: 12px; padding-inline: 1px; } .books td:first-child { width: 22%; } .books td .num { letter-spacing: -.02em; }
+  .fold td[data-h]::before { content: attr(data-h); display: block; font-size: 12px; font-weight: 500; color: var(--muted); }
+  .debts table, .books table { table-layout: fixed; font-size: 13px; } .debts th, .debts td, .books td { white-space: normal; padding-inline: 3px; overflow-wrap: anywhere; } .debts th:first-child { width: 24%; }
+}
+.card > header .btn { flex: none; white-space: nowrap; padding: 6px 14px; min-height: 40px; }

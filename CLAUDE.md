@@ -12,7 +12,7 @@ Currency-exchange ledger with a small CRM. Persian (RTL) first, Turkish second. 
 | `i18n.js` | Turkish texts, keyed by the Persian text in `T('...')`. A missing one fails the tests |
 | `app.css` | design tokens at the top (light and dark), then components |
 | `sw.js` | offline cache |
-| `tests/` | `powershell -ExecutionPolicy Bypass -File tests/run.ps1` and, at the same time, `-Page deals -Port 8767` and `-Page more -Port 8768`; then `-Page many -Port 8769` (150 customers, 5000 entries, checked by a second bookkeeper that shares no code with the app). Failures only |
+| `tests/` | `powershell -ExecutionPolicy Bypass -File tests/run.ps1` and, at the same time, `-Page deals -Port 8767`, `-Page more -Port 8768` and `-Page pairs -Port 8772`; then `-Page many -Port 8769` (150 customers, 5000 entries, checked by a second bookkeeper that shares no code with the app) and `-Page wild -Port 8771` (random ledgers, every page at phone size, a careless user). Failures only |
 
 Work economically: grep for the function and read that part, not whole files.
 
@@ -32,6 +32,7 @@ Rules
 - A deal is a trade with `side: 'deal'`: `amount` of `cur` passes between `customer` and `partner` (`dir` 'in': the customer gives it), against `amount2` (customer) and `amount3` (partner) of `cur2`. The gap is the `gain`, in `cur2`; `gains()` adds them up.
 - Every entry may have a `place` (city; swaps and deals also `place2`, for `cur2`). `byCity` splits what is in hand, never the book quantity, and must add up to `inHand`. The toman side of a trade has no city; toman receipts and moves may have one.
 - An expense is a move with `dir: 'expense'`; what it was for is its `note`, and `expenses()` groups by that. In toman it counts at cost, else at today's rate, else its currency is in `unpriced`. One with `personal: true` is only counted, by day and month: it touches no box, capital or profit (the user asked for this).
+- `val` on a deal, a same-currency swap or spending in a currency is that currency's toman rate on its day, kept by `stamp()` in `commit()`. It counts while nothing of the currency has been bought; without it the nearest trade, then today's rate. So past profit never moves with the market.
 - The user's own accounts (page `own`) are moves with `personal: true` and a `bank`: `own-in`, `own-out`, and personal expenses paid from it. `fix` marks an entry that only sets the balance right. `ownAccounts`, `ownFlow`. They never touch the business. Versions before 35 drop `own-` entries instead of reading them as box moves.
 - `reasons()` says why a customer's balance is what it is: the entries since it was last even (pages `debts` and `debts/<key>`).
 - Persian shows the Gregorian date beside the Solar Hijri one: use `both`, `dayBoth` and `monthName` for a date the user reads. Turkish shows Gregorian only.

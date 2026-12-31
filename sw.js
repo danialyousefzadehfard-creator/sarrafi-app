@@ -1,5 +1,5 @@
 /* Change VERSION with every release: that is what makes installed apps update. */
-const PREFIX = 'sarrafi-ledger-', VERSION = PREFIX + 'v35';
+const PREFIX = 'sarrafi-ledger-', VERSION = PREFIX + 'v36';
 const FILES = ['./', 'app.css', 'core.js', 'i18n.js', 'sync.js', 'pdf.js', 'app.js', 'manifest.webmanifest', 'fonts/Vazirmatn.woff2', 'icons/danial-180.png', 'icons/danial-192.png', 'icons/danial-512.png', 'icons/danial-mask-512.png', 'icons/letterhead.png', 'icons/bar.png'];
 
 self.addEventListener('install', e => {
