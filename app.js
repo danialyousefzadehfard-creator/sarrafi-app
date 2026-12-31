@@ -2412,18 +2412,6 @@
     else if (x.closest('form[data-kind=receipt], form[data-kind=move]')) { showWhere(); paintTwin(); }
     else if (x.closest('form[data-kind=swap]')) previewSwap();
   });
-  /* The amount fields of the forms, and the currency each is written in; null for rates and the rest. */
-  function writtenIn(x) {
-    const f = x.form, v = n => { const all = f.elements[n]; return all ? all.value : ''; }, m = /^(IRT|[A-Z]+)(-qty)?$/.exec(x.name);
-    if (m) return (f.id === 'opening' && (m[2] || m[1] === 'IRT')) || (f.id === 'count' && !m[2]) ? m[1] : null;
-    if (x.name.startsWith('sum-')) return x.name.endsWith('-irt') ? 'IRT' : v('cur');
-    if (x.name === 'size') return v('pair').split('/')[v('by') === 'base' ? 0 : 1];
-    if (f.dataset.kind === 'swap' && /^amount[23]$/.test(x.name)) return v('by') === 'rate' ? null : v('cur2');
-    if (f.dataset.kind === 'round' && x.name === 'amount2') return v('cur2');
-    return /^amount\d*$/.test(x.name) ? (v('unit') === 'toman' || v('by') === 'toman' ? 'IRT' : v('cur')) : null;
-  }
-  // Leaving a field shows the whole amount that will be saved.
-  document.addEventListener('change', e => { const x = e.target; if (!x.matches('form input.n') || !x.value) return; const id = writtenIn(x), v = id && L.parseNum(x.value, lang); if (id && isFinite(v) && L.wholeOf(v, id) !== v) x.value = exact(L.wholeOf(v, id)); });
   document.addEventListener('change', e => { if (e.target.id === 'file' && e.target.files[0]) { restore(e.target.files[0]); e.target.value = ''; } else if (e.target.id === 'doc-file' && e.target.files[0]) { addDoc(e.target.files[0]); e.target.value = ''; } else if (e.target.id === 'shot-file' && e.target.files[0]) { pickShot(e.target.files[0]); e.target.value = ''; } else if (e.target.matches('.photo-file') && e.target.files[0]) { pickPhoto(e.target.files[0]); e.target.value = ''; } });
 
   window.addEventListener('hashchange', () => { resetFilters(); ranges = {}; if (dialog.open) dialog.close(); render(); view.focus({ preventScroll: true }); });
