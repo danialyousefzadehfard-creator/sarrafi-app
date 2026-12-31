@@ -609,6 +609,27 @@
     const dir = t.side === 'buy' ? 'in' : 'out';
     return [leg(t.customer, dir, t.cur, t.amount), leg(t.customer, back(dir), 'IRT', tomanOf(t))];
   }
+  /* One currency sold and, with its toman, another one bought (back: the sale's n). The two toman
+     rates make a rate between the currencies, eff: what one of the dearer came to in the cheaper.
+     Against the market's own (par) that shows what the round was worth: whoever sells lira at
+     5890 and buys dollars at 298000 got them at 50.59 lira; with a market of 51.3 each brought
+     0.71 lira. Only as much of the sale counts as this purchase used. It says how good the round
+     was; the ledger's own profit comes from costs, so the two are never added up. */
+  function round(sale, buy) {
+    if (!sale || !buy || sale.side !== 'sell' || buy.side !== 'buy' || sale.cur === buy.cur) return null;
+    const got = tomanOf(buy) / buy.amount, gave = tomanOf(sale) / sale.amount, bought = got >= gave, base = bought ? buy.cur : sale.cur, quote = bought ? sale.cur : buy.cur;
+    const eff = bought ? got / gave : gave / got, size = bought ? buy.amount : tomanOf(buy) / gave, par = buy.par || 0, gain = par ? clean(size * (bought ? par - eff : eff - par)) : null;
+    return { base, quote, bought, eff, par, gain, inBase: par ? clean(gain / par) : null, toman: par ? clean(gain * Math.min(got, gave)) : null };
+  }
+  /* The market's rate between two currencies: the user's own last trade at a rate, if it is at most
+     two days old, else today's toman rates one against the other. 0 when neither is known. */
+  function market(state, base, quote, on) {
+    const t = state.trades.filter(x => x.fx && x.fx.base === base && [x.cur, x.cur2].includes(quote) && x.date <= on && x.date >= addDays(on, -2)).sort(inOrder).pop();
+    if (t) return { rate: t.fx.buy && t.fx.sell ? (t.fx.buy + t.fx.sell) / 2 : t.fx.buy || t.fx.sell, own: true };
+    const a = state.rates[base], b = state.rates[quote];
+    return { rate: a && b ? Math.round(a / b * 1000) / 1000 : 0, own: false };
+  }
+
   /* A size bought and sold at two rates, as an entry of the ledger. The size stays the same on
      both sides, and the gain is in the other currency: 2000 dollars bought at 51.5 and sold at 51.6
      leave 200 lira; 100000 lira's worth leaves dollars. With one rate only it is a swap that may be
@@ -752,7 +773,7 @@
       const f = x.fx, ok = v => typeof v === 'number' && isFinite(v) && v >= 0;
       return { fx: ['swap', 'deal'].includes(x.side) && f && typeof f === 'object' && x.cur !== x.cur2 && [x.cur, x.cur2].includes(f.base) && ok(f.buy) && ok(f.sell) && f.buy + f.sell > 0 ? { base: f.base, by: f.by === 'quote' ? 'quote' : 'base', buy: f.buy, sell: f.sell } : null };
     };
-    read(data.trades, s.trades, x => Object.assign(x.side === 'swap' ? swapped(x) : x.side === 'deal' ? dealt(x) : Object.assign(party(x), { side: pick(x.side, ['buy', 'sell']), cur: pick(x.cur, CUR_IDS), rate: pos(x.rate), settled: x.settled === true, place: text(x.place, 40), lot: x.side === 'sell' && Number.isInteger(x.lot) && x.lot >= OPENING ? x.lot : 0, toman: typeof x.toman === 'number' && x.toman > 0 && Math.abs(x.toman - x.amount * x.rate) <= x.rate * 0.006 + 1 ? x.toman : 0 }), later(x), x.fx ? parity(x) : {}));
+    read(data.trades, s.trades, x => Object.assign(x.side === 'swap' ? swapped(x) : x.side === 'deal' ? dealt(x) : Object.assign(party(x), { side: pick(x.side, ['buy', 'sell']), cur: pick(x.cur, CUR_IDS), rate: pos(x.rate), settled: x.settled === true, place: text(x.place, 40), lot: x.side === 'sell' && Number.isInteger(x.lot) && x.lot >= OPENING ? x.lot : 0, toman: typeof x.toman === 'number' && x.toman > 0 && Math.abs(x.toman - x.amount * x.rate) <= x.rate * 0.006 + 1 ? x.toman : 0, back: x.side === 'buy' && Number.isInteger(x.back) && x.back > 0 ? x.back : 0, par: x.side === 'buy' && x.back > 0 && typeof x.par === 'number' && isFinite(x.par) && x.par > 0 ? x.par : 0 }), later(x), x.fx ? parity(x) : {}));
     read(data.receipts, s.receipts, x => Object.assign(party(x), { dir: pick(x.dir, ['in', 'out']), cur: pick(x.cur, ALL_IDS), place: text(x.place, 40), with: Number.isInteger(x.with) && x.with > 0 ? x.with : 0, twin: Number.isInteger(x.twin) && x.twin > 0 ? x.twin : 0 })); // with: the trade it was entered with. twin: the same money at the other customer
     read(list(data.moves), s.moves, x => ({ dir: pick(x.dir, ['in', 'out', 'expense']), cur: pick(x.cur, ALL_IDS), place: text(x.place, 40), personal: x.dir === 'expense' && x.personal === true }));
     // Counts of the boxes and the trash are numbered with the others.
@@ -886,5 +907,5 @@
   }
   const toCsv = table => '\ufeff' + table.map(r => r.map(csvCell).join(',')).join('\r\n');
 
-  root.Ledger = { CURRENCIES, CUR_IDS, ALL_IDS, CALENDARS, emptyState, toLatinDigits, parseNum, guessNumber, cleanName, nameKey, intlPhone, isIso, addDays, toJalali, fromJalali, today, inOrder, compute, lotsFor, OPENING, amountFor, tomanOf, customers, inHand, byCity, gains, expenses, capital, sheet, legs, parityTrade, pending, flows, audit, breaksClosed, daily, matched, readBackup, savePerson, moveReceipts, removePerson, discard, restore, tidy, history, statement, ages, AGES, GROUPS, aging, worth, profile, near, addPeople, setDebt, toCsv };
+  root.Ledger = { CURRENCIES, CUR_IDS, ALL_IDS, CALENDARS, emptyState, toLatinDigits, parseNum, guessNumber, cleanName, nameKey, intlPhone, isIso, addDays, toJalali, fromJalali, today, inOrder, compute, lotsFor, OPENING, amountFor, tomanOf, customers, inHand, byCity, gains, expenses, capital, sheet, legs, parityTrade, round, market, pending, flows, audit, breaksClosed, daily, matched, readBackup, savePerson, moveReceipts, removePerson, discard, restore, tidy, history, statement, ages, AGES, GROUPS, aging, worth, profile, near, addPeople, setDebt, toCsv };
 })(typeof window !== 'undefined' ? window : globalThis);
