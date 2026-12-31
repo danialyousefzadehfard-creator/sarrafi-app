@@ -68,7 +68,7 @@ window.TR = {
   'خرج کار': 'İş gideri', 'خرج شخصی': 'Kişisel gider', 'شخصی': 'Kişisel', 'کار': 'İş',
   'ثبت هزینه': 'Gider yaz', 'هزینه امروز': 'Bugünkü gider', 'جمع ماه به تومان': 'Ay toplamı (toman)', 'کجا خرج شد': 'Nereye harcandı', 'بدون توضیح': 'Açıklamasız', '{0} بار': '{0} kez', 'در این ماه هزینه‌ای نیست.': 'Bu ay gider yok.', 'خرج هر روز و جمع هر ماه': 'Günlük harcamalar ve aylık toplam',
   'غذا': 'Yemek', 'کرایه و بنزین': 'Yol ve yakıt', 'خرید خانه': 'Ev alışverişi', 'قبض و اینترنت': 'Fatura ve internet', 'حقوق': 'Maaş',
-  'شهر': 'Şehir', 'شهر (اختیاری)': 'Şehir (isteğe bağlı)', 'شهر {0} (اختیاری)': '{0} şehri', 'بدون شهر': 'Şehirsiz', 'در دست، شهر به شهر': 'Eldeki, şehir şehir', 'تبریز': 'Tebriz', 'استانبول': 'İstanbul',
+  'شهر': 'Şehir', 'شهر (اختیاری)': 'Şehir (isteğe bağlı)', 'شهر {0} (اختیاری)': '{0} şehri', 'بدون شهر': 'Şehirsiz', 'در دست، شهر به شهر': 'Eldeki, şehir şehir', 'تبریز': 'Tebriz', 'تهران': 'Tahran', 'استانبول': 'İstanbul',
   // account and sync
   'حساب و همگام‌سازی': 'Hesap ve eşitleme', 'ورود': 'Giriş yap', 'ساخت حساب تازه': 'Yeni hesap aç', 'خروج از حساب': 'Hesaptan çık', 'خروج': 'Çık', 'تغییر رمز': 'Şifreyi değiştir', 'ایمیل': 'E-posta', 'رمز (حداقل ۸ حرف)': 'Şifre (en az 8 karakter)', 'رمز تازه (حداقل ۸ حرف)': 'Yeni şifre (en az 8 karakter)',
   'برای داشتن همین داده‌ها روی گوشی و کامپیوتر، وارد حساب شوید.': 'Aynı veriler telefonda ve bilgisayarda olsun diye hesaba girin.',
